@@ -22,6 +22,8 @@ so each version heading below must stay in the `## [x.y.z]` shape.
 
 - Changing the speed or the voice while listening takes effect right away, from
   the current word.
+- Android downloads are now one APK per architecture. Pick `arm64-v8a` unless
+  your phone is an old 32-bit one (`armeabi-v7a`).
 - iOS builds now require iOS 16.
 
 ### Fixed
@@ -32,6 +34,12 @@ so each version heading below must stay in the `## [x.y.z]` shape.
   and long chapters were cut in the middle of a sentence.
 - On Linux, the highlight for speech-dispatcher voices followed the words of the
   next chunk instead of the one being spoken. It is still an estimate.
+- Leaving the reader with Android's back gesture while playing lost your place and
+  could leave the narration running. Progress is now also saved every 100 words,
+  so a killed app doesn't lose it either.
+- On Linux, `Space` and the arrow keys scroll the text in e-reader mode instead
+  of starting RSVP and changing the speed.
+- Deleting a book now deletes its bookmarks too (#58).
 
 ## [0.3.1]
 

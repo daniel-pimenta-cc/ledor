@@ -55,6 +55,9 @@ class ContextScrollView extends ConsumerStatefulWidget {
   final String bookId;
   final bool showHighlight;
 
+  /// Lets the reader's keyboard shortcuts scroll the text.
+  final ReaderPager? pager;
+
   /// Invoked when the user confirms a bookmark range from the OS text
   /// selection toolbar. [first] and [last] are equal for a single-word
   /// pick. Null disables the gesture (e.g. tests / screenshots).
@@ -63,12 +66,21 @@ class ContextScrollView extends ConsumerStatefulWidget {
   const ContextScrollView({
     required this.bookId,
     this.showHighlight = true,
+    this.pager,
     this.onBookmarkRange,
     super.key,
   });
 
   @override
   ConsumerState<ContextScrollView> createState() => _ContextScrollViewState();
+}
+
+/// Scrolls whichever [ContextScrollView] it was last given to.
+class ReaderPager {
+  void Function(double viewports)? _scroll;
+
+  /// Moves by a fraction of the visible height; negative goes back.
+  void scrollBy(double viewports) => _scroll?.call(viewports);
 }
 
 class _ContextScrollViewState extends ConsumerState<ContextScrollView> {
@@ -124,10 +136,15 @@ class _ContextScrollViewState extends ConsumerState<ContextScrollView> {
     _highlightIndex = ValueNotifier(state.globalWordIndex);
     _buildItems(state.chapters);
     _positionsListener.itemPositions.addListener(_onPositionsChanged);
+    widget.pager?._scroll = _scrollByViewports;
   }
 
   @override
   void dispose() {
+    // The view replacing this one may already have taken the pager over.
+    if (widget.pager?._scroll == _scrollByViewports) {
+      widget.pager?._scroll = null;
+    }
     _positionsListener.itemPositions.removeListener(_onPositionsChanged);
     _highlightIndex.dispose();
     super.dispose();
@@ -275,6 +292,24 @@ class _ContextScrollViewState extends ConsumerState<ContextScrollView> {
     if (visible != _isHighlightVisible) {
       setState(() => _isHighlightVisible = visible);
     }
+  }
+
+  /// Programmatic scrolls send no [UserScrollNotification], so the reading
+  /// position is taken from the viewport here.
+  Future<void> _scrollByViewports(double viewports) async {
+    final anchor = _positionsListener.itemPositions.value.firstOrNull;
+    if (anchor == null || !_scrollController.isAttached) return;
+    await _scrollController.scrollTo(
+      index: anchor.index,
+      alignment: anchor.itemLeadingEdge - viewports,
+      duration: const Duration(milliseconds: 150),
+      curve: Curves.easeOut,
+    );
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    _catchUpToVisible(_positionsListener.itemPositions.value);
+    _snapToEndIfAtBottom();
+    _syncToEngine();
   }
 
   void _toggleLock() {

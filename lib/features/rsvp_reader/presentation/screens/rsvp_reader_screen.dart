@@ -63,14 +63,21 @@ class _RsvpReaderScreenState extends ConsumerState<RsvpReaderScreen>
   /// already null/none.
   bool _pendingConsumed = false;
 
+  final _pager = ReaderPager();
+
   late final ProviderSubscription<bool> _keepScreenOn;
+
+  /// Both read ahead for [dispose], where `ref` already throws. A throw there
+  /// also keeps Riverpod from releasing the engine, which goes on playing.
+  late final RsvpEngineNotifier _engine;
+  late final StateController<ReaderSidePanelMode> _sidePanel;
 
   @override
   void initState() {
     super.initState();
-    ref
-        .read(rsvpEngineProvider(widget.bookId).notifier)
-        .attachVsync(this);
+    _sidePanel = ref.read(readerSidePanelProvider.notifier);
+    _engine = ref.read(rsvpEngineProvider(widget.bookId).notifier)
+      ..attachVsync(this);
     _keepScreenOn = ref.listenManual(
       rsvpEngineProvider(widget.bookId)
           .select((s) => s.isPlaying && s.mode == ReaderMode.rsvp),
@@ -99,16 +106,13 @@ class _RsvpReaderScreenState extends ConsumerState<RsvpReaderScreen>
     WidgetsBinding.instance.removeObserver(this);
     unawaited(setKeepScreenOn(false));
     _shortcutsFocusNode.dispose();
-    // Snapshot the notifier before super.dispose() — `ref` becomes
-    // invalid the moment the element is unmounted, so reading it inside
-    // the microtask below would throw "Cannot use ref after disposed".
-    final sidePanelNotifier =
-        ref.read(readerSidePanelProvider.notifier);
+    _engine.detachVsync(this);
     // Defer the reset so a replacement reader (e.g. master-detail
     // selection flip) has a chance to set its own panel mode first —
     // the microtask still runs before the next frame.
+    final sidePanel = _sidePanel;
     Future.microtask(() {
-      sidePanelNotifier.state = ReaderSidePanelMode.none;
+      sidePanel.state = ReaderSidePanelMode.none;
     });
     super.dispose();
   }
@@ -294,17 +298,10 @@ class _RsvpReaderScreenState extends ConsumerState<RsvpReaderScreen>
     // Shortcuts only fires when the event passes through it on the way up.
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.space): engine.togglePlayPause,
-        const SingleActivator(LogicalKeyboardKey.arrowRight):
-            () => engine.skipForward(1),
-        const SingleActivator(LogicalKeyboardKey.arrowLeft):
-            () => engine.skipBackward(1),
-        const SingleActivator(LogicalKeyboardKey.arrowRight, shift: true):
-            () => engine.skipForward(AppConstants.skipWordCount),
-        const SingleActivator(LogicalKeyboardKey.arrowLeft, shift: true):
-            () => engine.skipBackward(AppConstants.skipWordCount),
-        const SingleActivator(LogicalKeyboardKey.arrowUp): engine.increaseWpm,
-        const SingleActivator(LogicalKeyboardKey.arrowDown): engine.decreaseWpm,
+        if (state.mode == ReaderMode.ereader)
+          ..._pageShortcuts
+        else
+          ..._playbackShortcuts(engine),
         const SingleActivator(LogicalKeyboardKey.escape): () {
           if (state.isPlaying) engine.pause();
           if (widget.onClose != null) {
@@ -325,6 +322,46 @@ class _RsvpReaderScreenState extends ConsumerState<RsvpReaderScreen>
     );
   }
 
+  Map<ShortcutActivator, VoidCallback> _playbackShortcuts(
+    RsvpEngineNotifier engine,
+  ) =>
+      {
+        const SingleActivator(LogicalKeyboardKey.space): engine.togglePlayPause,
+        const SingleActivator(LogicalKeyboardKey.arrowRight):
+            () => engine.skipForward(1),
+        const SingleActivator(LogicalKeyboardKey.arrowLeft):
+            () => engine.skipBackward(1),
+        const SingleActivator(LogicalKeyboardKey.arrowRight, shift: true):
+            () => engine.skipForward(AppConstants.skipWordCount),
+        const SingleActivator(LogicalKeyboardKey.arrowLeft, shift: true):
+            () => engine.skipBackward(AppConstants.skipWordCount),
+        const SingleActivator(LogicalKeyboardKey.arrowUp): engine.increaseWpm,
+        const SingleActivator(LogicalKeyboardKey.arrowDown): engine.decreaseWpm,
+      };
+
+  /// Less than a full page, so the last lines stay in sight as a reference.
+  static const _page = 0.85;
+  static const _fewLines = 0.15;
+
+  late final Map<ShortcutActivator, VoidCallback> _pageShortcuts = {
+    for (final key in const [
+      SingleActivator(LogicalKeyboardKey.space),
+      SingleActivator(LogicalKeyboardKey.pageDown),
+      SingleActivator(LogicalKeyboardKey.arrowRight),
+    ])
+      key: () => _pager.scrollBy(_page),
+    for (final key in const [
+      SingleActivator(LogicalKeyboardKey.space, shift: true),
+      SingleActivator(LogicalKeyboardKey.pageUp),
+      SingleActivator(LogicalKeyboardKey.arrowLeft),
+    ])
+      key: () => _pager.scrollBy(-_page),
+    const SingleActivator(LogicalKeyboardKey.arrowDown):
+        () => _pager.scrollBy(_fewLines),
+    const SingleActivator(LogicalKeyboardKey.arrowUp):
+        () => _pager.scrollBy(-_fewLines),
+  };
+
   Widget _buildModeArea(RsvpState state, RsvpEngineNotifier engine) {
     void onRange(WordToken first, WordToken last) =>
         _onBookmarkRange(state, engine, first, last);
@@ -342,6 +379,7 @@ class _RsvpReaderScreenState extends ConsumerState<RsvpReaderScreen>
           key: const ValueKey('ereader'),
           bookId: widget.bookId,
           showHighlight: false,
+          pager: _pager,
           onBookmarkRange: onRange,
         );
       case ReaderMode.tts:

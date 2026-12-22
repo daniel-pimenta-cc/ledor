@@ -61,6 +61,15 @@ Desktop only, bound with `CallbackShortcuts` in
 | `Esc` | pause if playing, then close the reader (back to the library, or close the reader pane in split view) |
 | `Ctrl+B` | split view only: toggle the library panel (`libraryPanelVisibleProvider`) |
 
+In e-reader mode, the keys that drive playback scroll the text instead (through
+`ReaderPager`):
+
+| Key | Action |
+|---|---|
+| `Space`, `→`, `PageDown` | next page |
+| `Shift+Space`, `←`, `PageUp` | previous page |
+| `↑` / `↓` | a few lines up/down |
+
 ## Drag-and-drop
 
 `DesktopDropHandler` (`lib/core/share/desktop_drop_handler.dart`) wraps the

@@ -9,8 +9,8 @@ import 'package:uuid/uuid.dart';
 
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/di/providers.dart';
-import '../../../../core/utils/platform_capabilities.dart';
 import '../../../../core/utils/orp_calculator.dart';
+import '../../../../core/utils/platform_capabilities.dart';
 import '../../../../core/utils/sentence_boundary.dart';
 import '../../../../core/utils/token_codec.dart';
 import '../../../../core/utils/word_timing.dart';
@@ -45,6 +45,7 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
   int _wordsInSession = 0;
   Timer? _saveDebounce;
   int _lastSavedWordIndex = -1;
+  int _lastAutosavedWordIndex = 0;
 
   /// String form of the reader mode last persisted to the progress row.
   /// We compare against this before writing so the auto-restore in
@@ -108,6 +109,15 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
   Future<void> attachVsync(TickerProvider vsync) {
     _vsync = vsync;
     return _initFuture ?? Future.value();
+  }
+
+  /// The screen's half of [dispose]: its ticker can't outlive it, and Riverpod
+  /// only releases the engine later.
+  void detachVsync(TickerProvider vsync) {
+    if (!identical(_vsync, vsync)) return;
+    _ticker?.dispose();
+    _ticker = null;
+    _vsync = null;
   }
 
   Future<void> _loadBook() async {
@@ -645,6 +655,7 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     if (wordsAdvanced > 0) {
       _wordsInSession += wordsAdvanced;
     }
+    _autosaveWhilePlaying();
   }
 
   void _onPlayerBookFinished() {
@@ -763,6 +774,8 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     // player and never reaches this code.
     if (state.currentWord?.isImage ?? false) {
       _autoPauseOnImage();
+    } else {
+      _autosaveWhilePlaying();
     }
   }
 
@@ -830,20 +843,35 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     _lastSavedWordIndex = state.globalWordIndex;
     _lastSavedReaderMode = currentMode;
 
+    // Read up front: [dispose] calls this, and neither `state` nor a provider
+    // is safe to touch after the await by then.
+    final sync = _ref.read(librarySyncProvider.notifier);
+    await _writeProgress();
+    sync.schedulePush();
+  }
+
+  /// Keeps a killed app from losing a long listen. Doesn't push to Drive nor
+  /// count as saved, so the pause that follows still does both.
+  void _autosaveWhilePlaying() {
+    final moved = (state.globalWordIndex - _lastAutosavedWordIndex).abs();
+    if (moved < AppConstants.autosaveWordInterval) return;
+    _lastAutosavedWordIndex = state.globalWordIndex;
+    unawaited(_writeProgress());
+  }
+
+  Future<void> _writeProgress() async {
+    final bookId = state.bookId;
+    final booksDao = _ref.read(booksDaoProvider);
     final progressDao = _ref.read(readingProgressDaoProvider);
     await progressDao.upsertProgress(ReadingProgressTableCompanion(
-      bookId: Value(state.bookId),
+      bookId: Value(bookId),
       chapterIndex: Value(state.currentChapterIndex),
       wordIndex: Value(state.currentWordIndex),
       wpm: Value(state.wpm),
       updatedAt: Value(DateTime.now()),
-      readerMode: Value(currentMode),
+      readerMode: Value(persistedReaderMode(state.mode)),
     ));
-
-    final booksDao = _ref.read(booksDaoProvider);
-    await booksDao.updateLastReadAt(state.bookId);
-
-    _ref.read(librarySyncProvider.notifier).schedulePush();
+    await booksDao.updateLastReadAt(bookId);
   }
 
   int _calculateGlobalIndex(List<Chapter> chapters, int chapterIdx, int wordIdx) {
@@ -880,9 +908,10 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     }
     _unbindAudioHandler();
     _flushSession();
-    if (_saveDebounce?.isActive ?? false) {
-      _saveDebounce!.cancel();
-      _saveProgress();
+    // Leaving mid-playback (Android's back gesture) reaches here unpaused.
+    // Fails only when the whole container is going away, with nothing to save to.
+    if (state.isPlaying || (_saveDebounce?.isActive ?? false)) {
+      _saveProgress().ignore();
     }
     super.dispose();
   }

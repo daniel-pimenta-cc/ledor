@@ -1251,6 +1251,29 @@ void main() {
         expect(tts.speakModes, [TtsQueueMode.flush, TtsQueueMode.add]);
       });
 
+      test('narration saves progress on its way, without a pause', () async {
+        final tts = _StubTtsBackend();
+        final mocks = _wireMocks(chapterRows: _manyWordRows(300));
+        final container = _ttsContainer(mocks, tts);
+        final engine = await _bootEngine(container, _FakeTickerProvider());
+        await engine.enterTtsMode();
+        await _pumpMicrotasks();
+        clearInteractions(mocks.progress);
+        engine.play();
+        await _pumpMicrotasks();
+
+        for (var i = 0; i < 4 && engine.state.globalWordIndex < 100; i++) {
+          tts.emitCompletion();
+          await _pumpMicrotasks();
+        }
+
+        expect(engine.state.isPlaying, isTrue);
+        final saved = verify(
+          () => mocks.progress.upsertProgress(captureAny()),
+        ).captured.first as ReadingProgressTableCompanion;
+        expect(saved.wordIndex.value, greaterThanOrEqualTo(100));
+      });
+
       test('completion advances past the spoken segment', () async {
         final tts = _StubTtsBackend();
         final mocks = _wireMocks(chapterRows: _twoChapterRows());
