@@ -273,6 +273,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.32.1"
+  english_phonemizer:
+    dependency: "direct main"
+    description:
+      name: english_phonemizer
+      sha256: f2df10fbfb50477205ec3672dd2469f0f4121b0915d11a9ecd0918cf265e4eab
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.0"
   epub_pro:
     dependency: "direct main"
     description:

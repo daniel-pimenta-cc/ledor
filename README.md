@@ -177,7 +177,7 @@ See [docs/architecture.md](docs/architecture.md) and [docs/rsvp-engine.md](docs/
 ## Credits
 
 - RSVP and ORP concepts are based on established speed-reading research (e.g. Spritz-style presentation). This project implements them with its own ORP lookup table, tokenizer, and timing heuristics tuned for Portuguese and English.
-- The built-in voice is [KittenTTS 2 Nano](https://github.com/KittenML/KittenTTS) by KittenML; its text front end is a Dart port built on [misaki](https://github.com/hexgrad/misaki), spaCy and CMUdict. Licences in [assets/voice/NOTICE.txt](assets/voice/NOTICE.txt).
+- The built-in voice is [KittenTTS 2 Nano](https://github.com/KittenML/KittenTTS) by KittenML; its text front end is [english_phonemizer](https://pub.dev/packages/english_phonemizer), extracted from this app. Licences in [assets/voice/NOTICE.txt](assets/voice/NOTICE.txt).
 - Open-source libraries listed in [pubspec.yaml](pubspec.yaml).
 
 ## Contributing

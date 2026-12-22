@@ -27,6 +27,7 @@ abstract class SpeechSynthesizer {
 
 class OnnxSpeechSynthesizer implements SpeechSynthesizer {
   static const _assets = 'assets/voice';
+  static const _phonemizer = 'packages/english_phonemizer/data';
 
   /// The plugin caches the extracted model by file name: rename the asset
   /// when the model changes, or updated apps keep running the old one.
@@ -50,14 +51,15 @@ class OnnxSpeechSynthesizer implements SpeechSynthesizer {
   static Future<_Loaded> _load() async {
     Future<Uint8List> asset(String name) async => Uint8List.sublistView(
           // Not cached: these megabytes live on in the isolate, not here.
-          await PlatformAssetBundle().load('$_assets/$name'),
+          await PlatformAssetBundle().load(name),
         );
     final files = await Future.wait([
-      for (final name in const [
-        'gold.txt', 'silver.txt', 'cmu.txt', 'tagger.bin', 'speller.bin', //
-        'voices.bin',
-      ])
-        asset(name),
+      asset('$_phonemizer/gold.txt'),
+      asset('$_phonemizer/silver.txt'),
+      asset('$_phonemizer/cmu.txt'),
+      asset('$_phonemizer/tagger.bin'),
+      asset('$_phonemizer/speller.bin'),
+      asset('$_assets/voices.bin'),
     ]);
     final encoder = await SpeechEncoder.spawn((
       gold: files[0],

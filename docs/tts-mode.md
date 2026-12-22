@@ -59,19 +59,17 @@ text ─ splitIntoPieces ─ EnglishPhonemizer ─ encodeSpeech ─ ONNX ─ fin
        └────────────── SpeechEncoder isolate ────────────┘
 ```
 
-Everything lives in `data/services/embedded_voice/`:
+Everything but the phonemizer lives in `data/services/embedded_voice/`:
 
-- **`EnglishPhonemizer`** is a pure-Dart port of the front end the voice was
-  trained with: `TextNormalizer` (numbers, dates, money, abbreviations) →
-  `PosTagger` (spaCy's tokenizer and `en_core_web_sm` tagger) →
-  `PronunciationLexicon` (misaki) → CMUdict → `WordSpeller` (a tiny BART for
-  words no dictionary has). It must agree with the Python original, not merely
-  sound plausible: `test/fixtures/english_phonemes.json` holds the original's
-  output. On ~5,900 held-out book sentences, 99% came out identical; the rest
-  is int8 rounding in the tagger.
-- **`alignWords`** maps normalised words back to the source ("1912" →
-  "nineteen twelve"), and the model returns the duration of each phoneme, so
-  the highlight follows the real audio instead of an estimate.
+- **`EnglishPhonemizer`** comes from
+  [english_phonemizer](https://pub.dev/packages/english_phonemizer), a pure-Dart
+  port of the front end the voice was trained with, extracted from this app. It
+  brings its own dictionaries, bundled through `packages/english_phonemizer/data/`
+  in the pubspec. Pronunciation bugs are fixed there.
+- **`encodeSpeech`** turns its phonemes into model input. The phonemizer says
+  which source word each phoneme belongs to ("1912" → "nineteen twelve"), and
+  the model returns the duration of each phoneme, so the highlight follows the
+  real audio instead of an estimate.
 - **`EmbeddedTtsBackend`** synthesises up to 20 s ahead into one gapless
   stream. While less than 3 s are ready (right after a play, or after a short
   heading), a sentence's first clause goes out alone to be heard sooner.
@@ -80,7 +78,7 @@ Everything lives in `data/services/embedded_voice/`:
   measured curve). Beyond that the stream is time-stretched, keeping the pitch.
 - **Pitch** is fixed, so its slider is hidden.
 
-`tool/build_voice_assets.py` rebuilds `assets/voice/` from the upstream models.
+`tool/build_voice_assets.py` rebuilds `assets/voice/` from the upstream model.
 `flutter_onnxruntime` caches the extracted model by file name: rename
 `kitten_nano.onnx` whenever its content changes. Licences are in
 `assets/voice/NOTICE.txt`.

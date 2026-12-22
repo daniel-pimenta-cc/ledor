@@ -73,8 +73,10 @@ dependencies:
   # Audio focus, calls and unplugged headphones while narrating.
   audio_session: ^0.2.3
 
-  # The bundled English voice (assets/voice, Android + Linux): ONNX Runtime
-  # runs the model and SoLoud plays its output as one gapless stream.
+  # The bundled English voice (assets/voice, Android + Linux): text becomes
+  # phonemes, ONNX Runtime runs the model and SoLoud plays its output as one
+  # gapless stream.
+  english_phonemizer: ^0.1.0
   flutter_onnxruntime: ^1.10.0
   flutter_soloud: ^5.6.1
 
@@ -116,6 +118,7 @@ flutter:
     - .env
     # Bundled English voice; rebuilt with tool/build_voice_assets.py.
     - assets/voice/
+    - packages/english_phonemizer/data/
 
 flutter_launcher_icons:
   android: true

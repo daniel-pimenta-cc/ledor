@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:isolate';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'english_phonemizer.dart';
-import 'speech_script.dart';
+import 'package:english_phonemizer/english_phonemizer.dart';
+
 import 'voice_vocabulary.dart';
 
 /// One model run: at most [maxPhonemes] phonemes, already as input ids.
@@ -36,7 +37,6 @@ List<SpeechUnit> encodeSpeech(
   bool quickStart = false,
 }) {
   final spoken = phonemizer(text);
-  final sources = alignWords(text, spoken.text);
   final p = spoken.phonemes;
   final units = <SpeechUnit>[];
   var start = 0;
@@ -61,11 +61,11 @@ List<SpeechUnit> encodeSpeech(
     if (start >= end) continue;
 
     final words = <(int, int)>[];
-    for (var i = start; i < end; i++) {
-      final source = _sourceOf(sources, spoken.textOffsets[i], spoken.text);
-      if (source == null) continue;
-      if (words.isEmpty || source > words.last.$2) {
-        words.add((i - start, source));
+    for (final word in spoken.words) {
+      if (word.phonemeEnd <= start || word.phonemeStart >= end) continue;
+      // "1912" is spoken as two words, but it is one to highlight.
+      if (words.isEmpty || word.sourceStart > words.last.$2) {
+        words.add((math.max(word.phonemeStart - start, 0), word.sourceStart));
       }
     }
     units.add(SpeechUnit(
@@ -82,16 +82,6 @@ List<SpeechUnit> encodeSpeech(
     start = end;
   }
   return units;
-}
-
-/// Offsets may point inside a word ("don't" is two tokens): walk back to
-/// where it begins.
-int? _sourceOf(Map<int, int> sources, int offset, String text) {
-  var start = offset;
-  while (start > 0 && text[start - 1] != ' ') {
-    start--;
-  }
-  return sources[start];
 }
 
 final _clauseEnd = RegExp('[,;:—.!?]');

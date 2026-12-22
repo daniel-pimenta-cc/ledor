@@ -41,23 +41,6 @@ void main() {
     });
   });
 
-  test('alignWords spreads rewritten words over what they replaced', () {
-    const source = 'In 1912, he paid \$3 today';
-    const spoken = 'In nineteen twelve, he paid three dollars today';
-    final aligned = alignWords(source, spoken);
-    String wordAt(String s, int i) => s.substring(i).split(' ').first;
-    expect(
-      {
-        for (final e in aligned.entries)
-          wordAt(spoken, e.key): wordAt(source, e.value),
-      },
-      {
-        'In': 'In', 'nineteen': '1912,', 'twelve,': '1912,', 'he': 'he', //
-        'paid': 'paid', 'three': r'$3', 'dollars': r'$3', 'today': 'today',
-      },
-    );
-  });
-
   test('finishSpeech trims silence and times words from the durations', () {
     // start token, three phonemes, closing token, end token.
     final durations = [3, 10, 10, 10, 1, 4];
