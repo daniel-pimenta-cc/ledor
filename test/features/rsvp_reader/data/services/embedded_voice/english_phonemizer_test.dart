@@ -67,6 +67,11 @@ void main() {
       );
     });
 
+    test('an absurdly long ordinal is spelled out, not a crash', () {
+      final units = encodeSpeech(phonemizer, 'x${'9' * 20}th', pause: 0);
+      expect(units.single.words, isNotEmpty);
+    });
+
     test('words point at where they start in the source', () {
       const text = "In 1912, Dr. Hale didn't leave.";
       final unit = encodeSpeech(phonemizer, text, pause: 0).single;

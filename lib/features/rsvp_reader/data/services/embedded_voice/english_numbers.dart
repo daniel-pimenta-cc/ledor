@@ -85,5 +85,8 @@ String cardinalOf(String digits) {
   return n == null ? spellDigits(digits) : cardinal(n);
 }
 
+String ordinalOf(String digits) =>
+    digits.length > 18 ? spellDigits(digits) : ordinal(int.parse(digits));
+
 String spellDigits(String digits) =>
     digits.split('').map((d) => cardinal(int.parse(d))).join(' ');

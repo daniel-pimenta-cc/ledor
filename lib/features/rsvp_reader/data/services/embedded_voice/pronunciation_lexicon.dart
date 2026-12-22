@@ -401,7 +401,7 @@ class PronunciationLexicon {
     final isDigits = _digitsOnly.hasMatch(digits);
     final isOrdinal = const {'st', 'nd', 'rd', 'th'}.contains(suffix);
     if (isDigits && isOrdinal) {
-      say(ordinal(int.parse(digits)));
+      say(ordinalOf(digits));
     } else if (isDigits && digits.length == 4 && out.isEmpty) {
       say(year(int.parse(digits)));
     } else if (!isHead && !digits.contains('.')) {
@@ -426,7 +426,7 @@ class PronunciationLexicon {
         eachDigit ? sayEach(part) : say(cardinalOf(part));
       }
     } else if (!digits.contains('.')) {
-      say(isOrdinal ? ordinal(int.parse(plain)) : cardinalOf(plain));
+      say(isOrdinal ? ordinalOf(plain) : cardinalOf(plain));
     } else {
       final dot = plain.indexOf('.');
       if (dot > 0) say(cardinalOf(plain.substring(0, dot)));
