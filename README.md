@@ -21,7 +21,7 @@ An open-source RSVP reader for EPUB and web articles, built with Flutter and run
 
 ## Download
 
-- **Android APK** and **Linux tarball**: grab the latest from [Releases](https://github.com/daniel-pimenta-cc/ledor/releases/latest).
+- **Android APK** and **Linux tarball**: grab the latest from [Releases](https://github.com/daniel-pimenta-cc/ledor/releases/latest). On Android, `arm64-v8a` is the one for almost every phone and tablet; `armeabi-v7a` is for old 32-bit ones.
 - **iOS**: build from source (no App Store release yet).
 - Try the interactive RSVP demo on the website: [ledor.app](https://ledor.app).
 
@@ -88,7 +88,7 @@ flutter build apk --release       # release Android build
 flutter build linux --release     # release Linux build
 ```
 
-Releases are cut by bumping `version:` in `pubspec.yaml` and pushing a `vX.Y.Z` tag — CI builds the signed APK and the Linux tar.gz, with release notes taken from the matching `CHANGELOG.md` section.
+Releases are cut by bumping `version:` in `pubspec.yaml` and pushing a `vX.Y.Z` tag — CI builds the signed APKs (one per architecture) and the Linux tar.gz, with release notes taken from the matching `CHANGELOG.md` section.
 
 ### Google Drive sync (optional)
 

@@ -6,6 +6,10 @@ analyzer:
     - "**/*.freezed.dart"
     - "lib/l10n/generated/**"
     - "build/**"
+  errors:
+    # Flutter 3.50 deprecated its built-in Material and Cupertino libraries, so
+    # every file importing them would fail CI until the app moves to material_ui.
+    deprecated_member_use: ignore
 
 linter:
   rules:

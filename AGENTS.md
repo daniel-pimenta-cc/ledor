@@ -17,7 +17,7 @@ flutter test --coverage test/ && python3 tool/check_coverage.py --min 72  # CI c
 flutter run
 ```
 
-Releases: bump `version:` in pubspec (with `+buildNumber`), then push a `vX.Y.Z` tag. `.github/workflows/release.yml` builds a signed APK and a Linux tar.gz.
+Releases: bump `version:` in pubspec (with `+buildNumber`), then push a `vX.Y.Z` tag. `.github/workflows/release.yml` builds one signed APK per architecture and a Linux tar.gz.
 
 ## Architecture
 
@@ -120,6 +120,7 @@ lib/
 - **Engine TTS callbacks** (`_onPlayerWordAdvance` / `_onPlayerBookFinished` / `_onPlayerError`) ALWAYS start with `if (!mounted) return`. Late callbacks after the notifier's autoDispose would make `ref.read` throw.
 - **Audio handler unbind**: on any dispose-adjacent path, use the cached `_audioHandler`, not `_ref.read(ttsAudioHandlerProvider)`. Riverpod may be mid-teardown, and `ref.read` throws there.
 - **Leaving `isPlaying=true` and finishTicket**: any new path out of `isPlaying=true` (besides pause/end/ereader/dispose) must call `_flushSession()` before resetting counters. Only an organic end of book (`_advanceWord` reaching the end, not a seek) increments `state.finishTicket`.
+- **Never touch `ref` in a widget's `dispose`**: it throws, and the providers the widget was watching are then never released (the reader's engine kept playing). Read what you need in `initState`.
 - **Mode changes in the engine**: a new `ReaderMode` transition (like `enterEreaderMode` / `enterTtsMode`) calls `unawaited(_saveProgress())` at the END, after mutating `state.mode`, because the save captures `state.mode` at call time. `_saveProgress` dedups on both `globalWordIndex` and `persistedReaderMode(state.mode)`, so mode-only changes persist without redundant writes.
 - **Drift**: after changing tables or DAOs, run `build_runner`. Schema changes need a `schemaVersion` bump plus an idempotent step in `onUpgrade` (use the existing `addColumnIfMissing` / `createIndexIfMissing` helpers). There is no freezed/json_serializable: entities are hand-written Dart.
 - **Persisting books/articles**: always via `persistParsedBook` (`lib/features/book_library/data/services/book_persistence.dart`). Never duplicate the insert-book + token fan-out flow.

@@ -2,7 +2,7 @@ name: Release
 
 # Cut a release by pushing a tag:
 #   git tag v0.1.0 && git push --tags
-# Builds a signed Android APK + Linux x64 bundle and attaches both to a
+# Builds signed Android APKs + a Linux x64 bundle and attaches them to a
 # GitHub release with auto-generated notes.
 
 on:
@@ -24,6 +24,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: 3.50.1
           cache: true
       # .env is a declared asset (flutter_dotenv) but is gitignored. Release
       # builds bake in the shared Web OAuth client so Drive sync works out of
@@ -39,15 +40,22 @@ jobs:
       - name: Decode upload keystore
         run: echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/upload.jks"
       - run: flutter pub get
-      - name: Build signed APK
+      # One APK per architecture: the bundled voice's ONNX Runtime would double
+      # the size of a universal one. This also puts the ABI in the versionCode
+      # (arm64 is 2000 + build number), so a universal APK can't update these.
+      - name: Build signed APKs
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/upload.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: flutter build apk --release
-      - name: Rename artifact
-        run: mv build/app/outputs/flutter-apk/app-release.apk "ledor-${{ github.ref_name }}.apk"
+        run: flutter build apk --release --split-per-abi
+      - name: Rename artifacts
+        run: |
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            mv "build/app/outputs/flutter-apk/app-$abi-release.apk" \
+              "ledor-$GITHUB_REF_NAME-$abi.apk"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: android
@@ -60,6 +68,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: 3.50.1
           cache: true
       - name: Install Linux build deps
         run: |
