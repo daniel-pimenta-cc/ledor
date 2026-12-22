@@ -1,5 +1,6 @@
 import 'package:collection/collection.dart';
 
+import '../../../../core/utils/sentence_boundary.dart';
 import '../../../epub_import/domain/entities/chapter.dart';
 import '../entities/sentence_segment.dart';
 
@@ -20,12 +21,14 @@ const int kSentenceMaxTokens = 200;
 ///
 /// - The next token would start a new chapter (the chapter title lands at
 ///   the start of the next call, giving the chapter pause a natural seam).
-/// - [maxTokens] tokens have been accumulated (safety cap).
+/// - [maxTokens] tokens have been accumulated (safety cap). The chunk then
+///   ends at its last complete sentence, so that no sentence is read in two
+///   halves.
 ///
-/// Sentence terminators and paragraph boundaries are deliberately ignored:
-/// the TTS engine produces natural prosody between sentences on its own,
-/// and chunking at those points would re-introduce the per-`speak()`
-/// latency the larger chunks are meant to avoid.
+/// Other sentence and paragraph ends don't stop it: chunking there would
+/// re-introduce the per-`speak()` latency the larger chunks are meant to
+/// avoid. Paragraphs are separated by a line break, which engines read as a
+/// pause; without it, a heading runs into the text below.
 ///
 /// Image tokens are part of the range (`endGlobalIndexExcl` includes them)
 /// but never enter [SentenceSegment.spokenText] — they're silent.
@@ -55,6 +58,9 @@ SentenceSegment? extractSentenceFrom(
 
   int collected = 0;
 
+  // The chunk as it was at the end of its last complete sentence.
+  var sentenceEnd = (globalIdx: 0, chars: 0, tokens: 0);
+
   while (chapterIdx < chapters.length) {
     final tokens = chapters[chapterIdx].tokens;
 
@@ -79,8 +85,12 @@ SentenceSegment? extractSentenceFrom(
       continue;
     }
 
-    // Speakable token. Add a leading space if not the first speakable token.
-    if (buffer.isNotEmpty) {
+    if (token.isParagraphStart &&
+        buffer.isNotEmpty &&
+        !_continuesLine.hasMatch(token.text)) {
+      buffer.write('\n');
+    } else if (buffer.isNotEmpty &&
+        !_continuesHyphenated(tokens[wordIdx - 1].text, token.text)) {
       buffer.write(' ');
     }
     tokenCharOffsets.add(buffer.length);
@@ -91,7 +101,25 @@ SentenceSegment? extractSentenceFrom(
     globalIdx++;
     wordIdx++;
 
-    if (collected >= maxTokens) break;
+    if (wordEndsSentence(token.text)) {
+      sentenceEnd = (
+        globalIdx: globalIdx,
+        chars: buffer.length,
+        tokens: tokenCharOffsets.length,
+      );
+    }
+    if (collected >= maxTokens) {
+      if (sentenceEnd.tokens == 0) break;
+      return SentenceSegment(
+        startGlobalIndex: startGlobalIndex,
+        endGlobalIndexExcl: sentenceEnd.globalIdx,
+        spokenText: buffer.toString().substring(0, sentenceEnd.chars),
+        tokenCharOffsets:
+            List.unmodifiable(tokenCharOffsets.take(sentenceEnd.tokens)),
+        tokenGlobalIndices:
+            List.unmodifiable(tokenGlobalIndices.take(sentenceEnd.tokens)),
+      );
+    }
   }
 
   if (collected == 0) return null;
@@ -104,6 +132,18 @@ SentenceSegment? extractSentenceFrom(
     tokenGlobalIndices: List.unmodifiable(tokenGlobalIndices),
   );
 }
+
+/// The tokenizer splits "well-known" after the hyphen so that RSVP can show
+/// it in two steps; spoken, it is one word. Not so in "pre- and post-war".
+bool _continuesHyphenated(String previous, String next) =>
+    _openHyphen.hasMatch(previous) && !_conjunction.hasMatch(next);
+
+/// EPUBs made from PDFs have one paragraph per printed line. One that opens
+/// in lowercase is the rest of the sentence above.
+final _continuesLine = RegExp(r'^\p{Ll}', unicode: true);
+
+final _openHyphen = RegExp(r'[\p{L}\p{N}]-$', unicode: true);
+final _conjunction = RegExp(r'^(?:and|or|to|e|ou|y|o|und|oder|et)$');
 
 /// Converts a book-level [globalIndex] into `(chapterIndex, wordIndex)`.
 /// Returns `null` when the index is at or past the end of the book.

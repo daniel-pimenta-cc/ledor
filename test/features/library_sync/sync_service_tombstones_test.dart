@@ -59,6 +59,29 @@ void main() {
     expect(bookmarks.where((b) => b.bookId == 'book-1'), isEmpty);
   });
 
+  test('bookmarks of a deleted book leave the shard and stay gone', () async {
+    await h.seedLocalBook(id: 'book-1', syncFileName: 'book-1.epub');
+    await h.seedLocalBookmark(id: 'bm-1', bookId: 'book-1', label: 'mark');
+    await h.runSync();
+    expect(h.readBookmarksShard()!.bookmarks, hasLength(1));
+
+    // What deleting it in the library does.
+    await h.db.bookmarksDao.deleteAllForBook('book-1');
+    await h.db.booksDao.deleteBook('book-1');
+    h.putBooksShard([
+      h.makeRemoteBook(
+        id: 'book-1',
+        syncFileName: 'book-1.epub',
+        deletedAt: DateTime.utc(2026, 2, 1),
+        updatedAt: DateTime.utc(2026, 2, 1),
+      ),
+    ]);
+    await h.runSync();
+
+    expect(await h.db.bookmarksDao.getAllIncludingTombstones(), isEmpty);
+    expect(h.readBookmarksShard()!.bookmarks, isEmpty);
+  });
+
   test('tombstone survives in the pushed books shard so peers converge',
       () async {
     await h.seedLocalBook(id: 'book-1', syncFileName: 'book-1.epub');

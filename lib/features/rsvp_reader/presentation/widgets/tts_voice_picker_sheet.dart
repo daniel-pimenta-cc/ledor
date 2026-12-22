@@ -89,7 +89,7 @@ class _TtsVoicePickerSheetState extends ConsumerState<TtsVoicePickerSheet> {
     _lastSettings = settings;
     final voicesAsync = ref.watch(ttsVoicesProvider);
     final uiLanguage = Localizations.localeOf(context).languageCode;
-    final currentVoiceName = settings.ttsVoiceName;
+    final currentVoiceName = effectiveVoiceName(settings);
     final currentLanguage = settings.ttsLanguage
         .split(RegExp(r'[-_]'))
         .first
@@ -174,12 +174,17 @@ class _TtsVoicePickerSheetState extends ConsumerState<TtsVoicePickerSheet> {
 
   Future<void> _previewVoice(TtsVoice voice, AppLocalizations l10n) async {
     setState(() => _previewing = voice);
+    ref.read(ttsPreviewTicketProvider.notifier).state++;
     final backend = ref.read(ttsBackendProvider);
     try {
       await backend.stop();
       await backend.setLanguage(voice.locale);
       await backend.setVoice(voice);
-      await backend.speak(l10n.ttsVoicePreviewSample);
+      // An English voice can't judge itself on a Portuguese sentence.
+      final sample = voice.locale.toLowerCase().startsWith('en')
+          ? lookupAppLocalizations(const Locale('en'))
+          : l10n;
+      await backend.speak(sample.ttsVoicePreviewSample);
     } catch (_) {
       // Backend will emit an error via its callback chain; we don't need
       // to surface twice.

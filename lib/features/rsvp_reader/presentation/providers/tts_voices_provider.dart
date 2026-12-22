@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/services/embedded_tts_backend.dart';
 import '../../data/services/tts_backend.dart';
 import 'display_settings_provider.dart';
 import 'tts_backend_provider.dart';
@@ -19,17 +20,19 @@ final ttsVoicesProvider = FutureProvider<List<TtsVoice>>((ref) async {
     displaySettingsProvider.select((s) => s.ttsEngineId),
   );
   await backend.init();
-  if (engineId != null && engineId.isNotEmpty) {
-    await backend.setEngine(engineId);
-  }
+  await backend.setEngine(engineId ?? '');
   final voices = await backend.getVoices();
-  // Stable ordering: locale first (so the picker can group), then name.
-  voices.sort((a, b) {
+  // Stable ordering: the bundled voices in their own order, then locale
+  // (so the picker can group), then name.
+  bool isBundled(TtsVoice v) =>
+      v.name.startsWith(EmbeddedTtsBackend.voicePrefix);
+  final system = voices.where((v) => !isBundled(v)).toList();
+  system.sort((a, b) {
     final byLocale = a.locale.compareTo(b.locale);
     if (byLocale != 0) return byLocale;
     return a.name.compareTo(b.name);
   });
-  return voices;
+  return [...voices.where(isBundled), ...system];
 });
 
 /// Loads the list of TTS engines the platform backend can switch between.
@@ -44,12 +47,13 @@ final ttsVoicesProvider = FutureProvider<List<TtsVoice>>((ref) async {
 /// there'd be nothing to pick between.
 final ttsEnginesProvider = FutureProvider<List<TtsEngine>>((ref) async {
   final backend = ref.watch(ttsBackendProvider);
+  final List<TtsEngine> engines;
   try {
     await backend.init();
-  } catch (_) {
+    engines = [...await backend.getEngines()];
+  } on TtsUnavailableException {
     return const [];
   }
-  final engines = await backend.getEngines();
   engines.sort((a, b) => a.displayName.compareTo(b.displayName));
   return engines;
 });

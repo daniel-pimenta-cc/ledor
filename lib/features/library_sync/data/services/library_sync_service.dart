@@ -237,16 +237,22 @@ class LibrarySyncService {
     );
 
     // 6. Merge each shard, then compact zombie tombstones (see docs).
-    final mergedBooks = _compactZombieTombstones(
-      mergeBooksShard(local.books, remoteShards.books, config.deviceId),
-      config.deviceId,
-    );
+    final allBooks =
+        mergeBooksShard(local.books, remoteShards.books, config.deviceId);
+    final mergedBooks = _compactZombieTombstones(allBooks, config.deviceId);
     final mergedSettings =
         mergeSettingsShard(local.settings, remoteShards.settings, config.deviceId);
     final mergedSessions =
         mergeSessionsShard(local.sessions, remoteShards.sessions, config.deviceId);
-    final mergedBookmarks =
-        mergeBookmarksShard(local.bookmarks, remoteShards.bookmarks, config.deviceId);
+    final mergedBookmarks = mergeBookmarksShard(
+      local.bookmarks,
+      remoteShards.bookmarks,
+      config.deviceId,
+      deletedBookIds: {
+        for (final book in allBooks.books)
+          if (book.deletedAt != null) book.id,
+      },
+    );
 
     // 7. Apply remote → local where remote won.
     await _applyShardsToLocal(

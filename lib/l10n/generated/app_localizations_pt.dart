@@ -277,6 +277,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get tapToPause => 'Toque para pausar';
 
   @override
+  String get voiceStarting => 'Preparando a voz';
+
+  @override
   String get tapToResume => 'Toque para retomar';
 
   @override
@@ -699,6 +702,9 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get ttsEnginePickerSystemDefault => 'Padrão do sistema';
+
+  @override
+  String get ttsEnginePickerAutomatic => 'Automática (voz do Ledor em inglês)';
 
   @override
   String get ttsVoicePickerSearchHint => 'Buscar vozes, idiomas, regiões...';

@@ -1,3 +1,4 @@
+import '../../features/rsvp_reader/data/services/embedded_tts_backend.dart';
 import '../../features/rsvp_reader/data/services/tts_backend.dart';
 
 /// Splits BCP-47 / Android-style locale codes into language + region.
@@ -82,6 +83,17 @@ FormattedVoiceLabel formatVoice(
   final gender = inferGender(voice);
   final genderLabel = gender != null ? _genderLabel(gender, lang) : null;
 
+  if (voice.name.startsWith(EmbeddedTtsBackend.voicePrefix)) {
+    return FormattedVoiceLabel(
+      primary: voiceDisplayName(voice.name),
+      secondary: [localeName, ?genderLabel].join(' · '),
+      techDetail: null,
+      localeGroupName: 'Ledor',
+      localeGroupSortKey: EmbeddedTtsBackend.voicePrefix,
+      gender: gender,
+    );
+  }
+
   final friendly = _looksLikeFriendlyName(voice.name);
 
   if (friendly) {
@@ -120,6 +132,12 @@ FormattedVoiceLabel formatVoice(
     gender: gender,
   );
 }
+
+/// `ledor:Eleanor` → `Eleanor`. Platform names come back unchanged.
+String voiceDisplayName(String name) =>
+    name.startsWith(EmbeddedTtsBackend.voicePrefix)
+        ? name.substring(EmbeddedTtsBackend.voicePrefix.length)
+        : name;
 
 /// Returns the human-friendly display for an ISO/BCP-47 locale. Splits
 /// the code on `-` or `_`, looks each part up in the curated maps, and

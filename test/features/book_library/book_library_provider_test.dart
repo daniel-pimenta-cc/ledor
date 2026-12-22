@@ -203,10 +203,17 @@ void main() {
   });
 
   group('deleteBookProvider', () {
-    test('removes the book, tokens, and progress, and pushes a tombstone',
+    test('removes the book and all its data, and pushes a tombstone',
         () async {
       final id = await persist(_bookWithChapters('b', [10]));
       await setProgress(id, 0, 5);
+      await db.bookmarksDao.upsert(BookmarksTableCompanion.insert(
+        id: 'mark',
+        bookId: id,
+        globalWordIndex: 3,
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      ));
       // Materialize the stub before deleting so the recorded call survives.
       container.read(librarySyncProvider.notifier);
 
@@ -215,6 +222,7 @@ void main() {
       expect(await db.booksDao.getBookById(id), isNull);
       expect(await db.readingProgressDao.getProgressForBook(id), isNull);
       expect(await db.cachedTokensDao.getTokensForChapter(id, 0), isNull);
+      expect(await db.bookmarksDao.getAllIncludingTombstones(), isEmpty);
       expect(syncStub.deletedBookIds, [id]);
     });
   });

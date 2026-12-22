@@ -542,6 +542,12 @@ abstract class AppLocalizations {
   /// **'Tap to pause'**
   String get tapToPause;
 
+  /// No description provided for @voiceStarting.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing the voice'**
+  String get voiceStarting;
+
   /// No description provided for @tapToResume.
   ///
   /// In en, this message translates to:
@@ -1237,6 +1243,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'System default'**
   String get ttsEnginePickerSystemDefault;
+
+  /// No description provided for @ttsEnginePickerAutomatic.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic (Ledor voice for English)'**
+  String get ttsEnginePickerAutomatic;
 
   /// No description provided for @ttsVoicePickerSearchHint.
   ///

@@ -13,6 +13,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: 3.50.1
           cache: true
       # lld: required by flutter test on Linux; libsqlite3-dev: drift
       # NativeDatabase dlopens libsqlite3.so in unit tests.

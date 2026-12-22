@@ -72,7 +72,15 @@ set_target_properties(${BINARY_NAME}
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
+# The bundled voice is tested against the ONNX Runtime version the plugin
+# downloads (checksum pinned), not whatever the build machine has installed.
+set(USE_SYSTEM_ONNXRUNTIME OFF CACHE BOOL "" FORCE)
 include(flutter/generated_plugins.cmake)
+
+# By default this plugin only looks for ONNX Runtime in the build folder.
+# Look next to the plugin first.
+set_target_properties(flutter_onnxruntime_plugin PROPERTIES
+  BUILD_RPATH "$ORIGIN")
 
 
 # === Installation ===
@@ -109,6 +117,17 @@ install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 
 foreach(bundled_library ${PLUGIN_BUNDLED_LIBRARIES})
+  # flutter_onnxruntime bundles `libonnxruntime.so`, a symlink whose target
+  # stays behind in the build folder. Ship the library itself, under the name
+  # the loader looks for.
+  if(bundled_library MATCHES "/libonnxruntime\\.so$")
+    get_filename_component(onnxruntime_library "${bundled_library}" REALPATH)
+    install(FILES "${onnxruntime_library}"
+      DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+      RENAME "libonnxruntime.so.1"
+      COMPONENT Runtime)
+    continue()
+  endif()
   install(FILES "${bundled_library}"
     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
     COMPONENT Runtime)

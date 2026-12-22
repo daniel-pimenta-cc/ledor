@@ -266,6 +266,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tapToPause => 'Tap to pause';
 
   @override
+  String get voiceStarting => 'Preparing the voice';
+
+  @override
   String get tapToResume => 'Tap to resume';
 
   @override
@@ -689,6 +692,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ttsEnginePickerSystemDefault => 'System default';
+
+  @override
+  String get ttsEnginePickerAutomatic => 'Automatic (Ledor voice for English)';
 
   @override
   String get ttsVoicePickerSearchHint => 'Search voices, languages, regions...';

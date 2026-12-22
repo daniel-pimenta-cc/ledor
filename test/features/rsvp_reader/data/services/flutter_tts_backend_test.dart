@@ -14,6 +14,7 @@ void main() {
   /// so tests can prove ordering through the backend's serialising queue.
   String? suspendedMethod;
   Completer<void>? gate;
+  String? defaultEngine;
 
   setUp(() {
     log = [];
@@ -25,6 +26,7 @@ void main() {
       if (call.method == suspendedMethod) {
         await gate!.future;
       }
+      if (call.method == 'getDefaultEngine') return defaultEngine;
       return 1;
     });
   });
@@ -52,6 +54,21 @@ void main() {
   });
 
   group('FlutterTtsBackend', () {
+    test('the start of an utterance counts as progress', () async {
+      final backend = FlutterTtsBackend();
+      final offsets = <int>[];
+      backend.onProgress = (start, _, _) => offsets.add(start);
+      await backend.init();
+
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(const MethodCall('speak.onStart')),
+        (_) {},
+      );
+      expect(offsets, [0]);
+    });
+
     test('setRate sends the converted value to the plugin', () async {
       final backend = FlutterTtsBackend();
       await backend.setRate(1.0);
@@ -76,6 +93,19 @@ void main() {
           if (c.method == 'setEngine' || c.method == 'stop') c.method,
       ];
       expect(sequence, ['stop', 'setEngine', 'stop', 'setEngine']);
+    });
+
+    test('clearing the engine goes back to the default of the device',
+        () async {
+      final backend = FlutterTtsBackend();
+      await backend.setEngine('');
+      expect(log, isEmpty, reason: 'nothing to clear, not even started');
+
+      defaultEngine = 'engine.default';
+      await backend.setEngine('engine.a');
+      await backend.setEngine('');
+      final call = log.lastWhere((c) => c.method == 'setEngine');
+      expect(call.arguments, 'engine.default');
     });
 
     test('operations are serialised: a slow call blocks later ones', () async {

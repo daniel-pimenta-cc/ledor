@@ -690,11 +690,15 @@ SyncLibraryBookmark mergeBookmark(
   return a.updatedAt.isAfter(b.updatedAt) ? a : b;
 }
 
+///
+/// Bookmarks of [deletedBookIds] are dropped: deleting a book leaves no
+/// tombstone per bookmark, so the other side would keep bringing them back.
 SyncBookmarksShard mergeBookmarksShard(
   SyncBookmarksShard a,
   SyncBookmarksShard b,
-  String deviceId,
-) {
+  String deviceId, {
+  Set<String> deletedBookIds = const {},
+}) {
   final byId = <String, SyncLibraryBookmark>{};
   for (final bm in a.bookmarks) {
     byId[bm.id] = bm;
@@ -703,6 +707,7 @@ SyncBookmarksShard mergeBookmarksShard(
     final existing = byId[bm.id];
     byId[bm.id] = existing == null ? bm : mergeBookmark(existing, bm);
   }
+  byId.removeWhere((_, bm) => deletedBookIds.contains(bm.bookId));
   return SyncBookmarksShard(
     updatedAt: _later(a.updatedAt, b.updatedAt),
     updatedBy: deviceId,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/utils/platform_capabilities.dart';
 import '../../../../l10n/generated/app_localizations.dart';
 import '../providers/display_settings_provider.dart';
 import '../providers/tts_voices_provider.dart';
@@ -92,7 +93,9 @@ class TtsEnginePickerSheet extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(vertical: 4),
               children: [
                 _EngineTile(
-                  title: l10n.ttsEnginePickerSystemDefault,
+                  title: PlatformCapabilities.supportsEmbeddedVoice
+                      ? l10n.ttsEnginePickerAutomatic
+                      : l10n.ttsEnginePickerSystemDefault,
                   subtitle: null,
                   isSelected: currentEngine == null,
                   wordColor: settings.wordColor,

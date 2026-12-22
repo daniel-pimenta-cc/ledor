@@ -2,6 +2,8 @@ abstract final class AppConstants {
   static const int defaultWpm = 300;
   static const int minWpm = 50;
   static const int maxWpm = 1000;
+  /// Words between progress writes while playing.
+  static const int autosaveWordInterval = 100;
   static const int wpmStep = 25;
   static const int skipWordCount = 10;
 

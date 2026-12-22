@@ -187,6 +187,12 @@ List<CachedTokensTableData> _manyWordRows(int count) {
   ];
 }
 
+int _lastSavedWord(_Mocks mocks) => (verify(
+      () => mocks.progress.upsertProgress(captureAny()),
+    ).captured.last as ReadingProgressTableCompanion)
+        .wordIndex
+        .value;
+
 typedef _Mocks = ({
   _MockCachedTokensDao tokens,
   _MockReadingProgressDao progress,
@@ -1162,6 +1168,21 @@ void main() {
         expect(tts.language, 'en-US');
       });
 
+      test('a voice whose engine is missing is reported, staying in tts',
+          () async {
+        final tts = _StubTtsBackend()
+          ..setVoiceError = const TtsUnavailableException('no engine');
+        final mocks = _wireMocks(chapterRows: _twoChapterRows());
+        final container = _ttsContainer(mocks, tts);
+        final engine = await _bootEngine(container, _FakeTickerProvider());
+
+        await engine.enterTtsMode();
+        await _pumpMicrotasks();
+
+        expect(container.read(ttsErrorProvider), contains('no engine'));
+        expect(engine.state.mode, ReaderMode.tts);
+      });
+
       test('enterTtsMode while playing flushes the existing session',
           () async {
         final tts = _StubTtsBackend();
@@ -1234,6 +1255,125 @@ void main() {
         // Two segments queued: chapter 0 (flush) + chapter 1 (add).
         expect(tts.speakCalls.length, 2);
         expect(tts.speakModes, [TtsQueueMode.flush, TtsQueueMode.add]);
+      });
+
+      test('narration saves progress on its way, without a pause', () async {
+        final tts = _StubTtsBackend();
+        final mocks = _wireMocks(chapterRows: _manyWordRows(300));
+        final container = _ttsContainer(mocks, tts);
+        final engine = await _bootEngine(container, _FakeTickerProvider());
+        await engine.enterTtsMode();
+        await _pumpMicrotasks();
+        clearInteractions(mocks.progress);
+        engine.play();
+        await _pumpMicrotasks();
+
+        for (var i = 0; i < 4 && engine.state.globalWordIndex < 100; i++) {
+          tts.emitCompletion();
+          await _pumpMicrotasks();
+        }
+
+        expect(engine.state.isPlaying, isTrue);
+        final saved = verify(
+          () => mocks.progress.upsertProgress(captureAny()),
+        ).captured.first as ReadingProgressTableCompanion;
+        expect(saved.wordIndex.value, greaterThanOrEqualTo(100));
+      });
+
+      test('moving while paused is saved', () async {
+        final mocks = _wireMocks(chapterRows: _manyWordRows(300));
+        final container = _ttsContainer(mocks, _StubTtsBackend());
+        final engine = await _bootEngine(container, _FakeTickerProvider());
+        await engine.enterTtsMode();
+        await _pumpMicrotasks();
+        clearInteractions(mocks.progress);
+
+        engine.seekToWord(200);
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        expect(_lastSavedWord(mocks), 200);
+      });
+
+      test('going back to the start after an autosave is saved', () async {
+        final tts = _StubTtsBackend();
+        final mocks = _wireMocks(chapterRows: _manyWordRows(300));
+        final container = _ttsContainer(mocks, tts);
+        final engine = await _bootEngine(container, _FakeTickerProvider());
+        await engine.enterTtsMode();
+        engine.play();
+        await _pumpMicrotasks();
+        for (var i = 0; i < 4 && engine.state.globalWordIndex < 100; i++) {
+          tts.emitCompletion();
+          await _pumpMicrotasks();
+        }
+
+        engine.seekToWord(0);
+        engine.pause();
+        await _pumpMicrotasks();
+        expect(_lastSavedWord(mocks), 0);
+      });
+
+      group('when something else takes the audio', () {
+        late _StubTtsBackend tts;
+        late ProviderContainer container;
+        late RsvpEngineNotifier engine;
+
+        setUp(() async {
+          tts = _StubTtsBackend();
+          container =
+              _ttsContainer(_wireMocks(chapterRows: _twoChapterRows()), tts);
+          engine = await _bootEngine(container, _FakeTickerProvider());
+          await engine.enterTtsMode();
+          engine.play();
+          await _pumpMicrotasks();
+        });
+
+        test('for a moment, it resumes', () {
+          engine.onAudioInterrupted(isTemporary: true);
+          expect(engine.state.isPlaying, isFalse);
+          expect(tts.stopCalled, isTrue);
+          engine.onAudioInterruptionEnded(mayResume: true);
+          expect(engine.state.isPlaying, isTrue);
+        });
+
+        test('for good, it stays paused', () {
+          engine.onAudioInterrupted(isTemporary: false);
+          engine.onAudioInterruptionEnded(mayResume: true);
+          expect(engine.state.isPlaying, isFalse);
+        });
+
+        test('a pause meanwhile, or unplugged headphones, call it off', () {
+          engine.onAudioInterrupted(isTemporary: true);
+          engine.pause();
+          engine.onAudioInterruptionEnded(mayResume: true);
+          expect(engine.state.isPlaying, isFalse);
+
+          engine.play();
+          engine.onAudioInterrupted(isTemporary: true);
+          engine.onAudioInterrupted(isTemporary: false);
+          engine.onAudioInterruptionEnded(mayResume: true);
+          expect(engine.state.isPlaying, isFalse);
+        });
+
+        test('nothing starts for a reader who had paused, or left the mode',
+            () {
+          engine.pause();
+          engine.onAudioInterrupted(isTemporary: true);
+          engine.onAudioInterruptionEnded(mayResume: true);
+          expect(engine.state.isPlaying, isFalse);
+
+          engine.play();
+          engine.onAudioInterrupted(isTemporary: true);
+          engine.exitTtsMode();
+          engine.onAudioInterruptionEnded(mayResume: true);
+          expect(engine.state.isPlaying, isFalse);
+        });
+
+        test('a voice preview pauses, and its words move nothing', () {
+          container.read(ttsPreviewTicketProvider.notifier).state++;
+          expect(engine.state.isPlaying, isFalse);
+          tts.emitCompletion();
+          expect(engine.state.globalWordIndex, 0);
+        });
       });
 
       test('completion advances past the spoken segment', () async {
@@ -1478,6 +1618,7 @@ class _StubTtsBackend implements TtsBackend {
   double? rate;
   double? pitch;
   String? engineId;
+  Object? setVoiceError;
 
   TtsProgressHandler? _onProgress;
   VoidCallback? _onCompletion;
@@ -1506,6 +1647,7 @@ class _StubTtsBackend implements TtsBackend {
 
   @override
   Future<void> setVoice(TtsVoice? v) async {
+    if (setVoiceError case final error?) throw error;
     voice = v;
   }
 

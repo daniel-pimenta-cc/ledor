@@ -57,6 +57,13 @@ class PlatformCapabilities {
         Platform.isWindows;
   }
 
+  /// The English voice bundled with the app. Linux and Android only: Apple
+  /// and Windows builds haven't been tried on real hardware.
+  static bool get supportsEmbeddedVoice {
+    if (kIsWeb) return false;
+    return Platform.isAndroid || Platform.isLinux;
+  }
+
   /// Whether the platform can host TTS playback while the app is
   /// backgrounded / the screen is locked. `audio_service` (the underlying
   /// package) supports Android, iOS, macOS, Windows and Web; Linux

@@ -53,6 +53,10 @@ class TtsPlayer {
   /// progress, larger for image-only ranges that were skipped silently).
   void Function(int newGlobalIndex, int wordsAdvanced)? onWordAdvance;
 
+  /// Fires when the player starts and stops waiting for the backend to make a
+  /// sound: synthesis takes a moment, more so while a voice is loading.
+  void Function(bool isWaiting)? onWaitingChanged;
+
   /// Fires once when the last segment of the book finishes playing.
   VoidCallback? onBookFinished;
 
@@ -63,7 +67,12 @@ class TtsPlayer {
   // ---- Internal state ----
   final Queue<_QueuedSegment> _queue = Queue();
   int _currentGlobalIndex = 0;
+
+  /// Where the segment after the last queued one starts.
+  int _nextStart = 0;
+  Timer? _restart;
   bool _isPlaying = false;
+  bool _isWaiting = false;
   bool _initialised = false;
 
   /// Bumped on every action that should invalidate in-flight callbacks
@@ -88,6 +97,10 @@ class TtsPlayer {
   /// callback while `_isPlaying`, assume the backend is dead.
   static const _stallThreshold = Duration(seconds: 10);
 
+  /// Wait before a settings change restarts the speech, so that dragging a
+  /// slider or tapping "+" repeatedly restarts it once.
+  static const _restartDelay = Duration(milliseconds: 400);
+
   TtsPlayer(this._backend);
 
   /// Lazily wires up the backend and subscribes to its callbacks. Safe to
@@ -108,11 +121,23 @@ class TtsPlayer {
     _totalWords = totalWords;
   }
 
-  /// Replaces the player's settings snapshot. Settings are applied to the
-  /// backend on the next [play]; rate changes also propagate immediately
-  /// to the next utterance through [setRate].
+  /// Replaces the player's settings snapshot. While playing, a change that
+  /// affects the speech restarts it from the current word: what is already
+  /// queued was synthesised with the old voice and rate, and would otherwise
+  /// go on for a minute or more.
   void setSettings(DisplaySettings settings) {
+    final previous = _settings;
     _settings = settings;
+    if (!_isPlaying) return;
+    if (previous.ttsRate == settings.ttsRate &&
+        previous.ttsPitch == settings.ttsPitch &&
+        previous.ttsVoiceName == settings.ttsVoiceName &&
+        previous.ttsLanguage == settings.ttsLanguage &&
+        previous.ttsEngineId == settings.ttsEngineId) {
+      return;
+    }
+    _restart?.cancel();
+    _restart = Timer(_restartDelay, () => seek(_currentGlobalIndex));
   }
 
   /// Pushes the current settings snapshot to the backend right now.
@@ -127,12 +152,11 @@ class TtsPlayer {
     await _applySettingsIfChanged();
   }
 
-  /// Updates only the speech rate, propagating immediately to the backend
-  /// so the next utterance (including any already queued via lookahead)
-  /// picks it up. The rest of the settings are unchanged.
+  /// Updates only the speech rate. The rest of the settings are unchanged.
   Future<void> setRate(double rate) async {
-    _settings = _settings.copyWith(ttsRate: rate);
-    if (!_initialised) return;
+    setSettings(_settings.copyWith(ttsRate: rate));
+    // While playing, the restart above applies it.
+    if (!_initialised || _isPlaying) return;
     // Dedup via _appliedRate so a slider that re-emits the same value
     // (common with the capsule's stepper) doesn't burn IPC.
     if (_appliedRate == rate) return;
@@ -157,31 +181,36 @@ class TtsPlayer {
     _generation++;
     final myGen = _generation;
     _currentGlobalIndex = fromGlobalIndex.clamp(0, _totalWords - 1);
+    _nextStart = _currentGlobalIndex;
+    _setWaiting(true);
 
     try {
       await init();
-    } catch (e) {
-      _isPlaying = false;
-      onError?.call(e.toString());
-      return;
-    }
-    if (myGen != _generation) return;
-
-    await _applySettingsIfChanged();
-    if (myGen != _generation) return;
-
-    for (var i = 0; i < _lookahead; i++) {
-      final more = await _enqueueNext();
       if (myGen != _generation) return;
-      if (!more) break;
+      await _applySettingsIfChanged();
+      if (myGen != _generation) return;
+      for (var i = 0; i < _lookahead; i++) {
+        final more = await _enqueueNext();
+        if (myGen != _generation) return;
+        if (!more) break;
+      }
+    } catch (e) {
+      if (myGen != _generation) return;
+      _isPlaying = false;
+      _setWaiting(false);
+      _queue.clear();
+      onError?.call(e.toString());
     }
   }
 
   /// Stops the backend and drains the local queue. Idempotent.
   Future<void> pause() async {
+    // Even when idle: a [seek] or a restart may be about to play again.
+    _generation++;
     if (!_isPlaying) return;
     _isPlaying = false;
-    _generation++;
+    _setWaiting(false);
+    _restart?.cancel();
     _queue.clear();
     // Clear the heartbeat so a subsequent restartIfStalled doesn't fire
     // because of a stale "no progress for 10s" reading from before the
@@ -200,14 +229,15 @@ class TtsPlayer {
   /// pipeline is rebuilt from the new position; if paused, only the cursor
   /// moves and the next [play] will pick up the new index.
   Future<void> seek(int globalIndex) async {
-    final clamped = globalIndex.clamp(0, _totalWords == 0 ? 0 : _totalWords - 1);
-    if (_isPlaying) {
-      await pause();
-      _currentGlobalIndex = clamped;
-      await play(fromGlobalIndex: clamped);
-    } else {
-      _currentGlobalIndex = clamped;
-    }
+    _currentGlobalIndex =
+        globalIndex.clamp(0, _totalWords == 0 ? 0 : _totalWords - 1);
+    if (!_isPlaying) return;
+    final stopped = pause();
+    final myGen = _generation;
+    await stopped;
+    if (myGen != _generation) return;
+    // Not the argument: another seek may have come in meanwhile.
+    await play(fromGlobalIndex: _currentGlobalIndex);
   }
 
   /// Restarts playback from the current cursor when the backend has fallen
@@ -226,8 +256,8 @@ class TtsPlayer {
     if (last == null) return;
     if (DateTime.now().difference(last) < _stallThreshold) return;
 
-    final cursor = _currentGlobalIndex;
     _isPlaying = false; // play() refuses when already playing
+    final myGen = ++_generation;
     _queue.clear();
     // A stall usually means the OS killed and recreated the native synth,
     // which comes back with default voice/language/rate — force a full
@@ -236,22 +266,24 @@ class TtsPlayer {
     try {
       await _backend.stop();
     } catch (_) {}
-    await play(fromGlobalIndex: cursor);
+    if (myGen != _generation) return;
+    await play(fromGlobalIndex: _currentGlobalIndex);
   }
 
   Future<void> dispose() async {
+    _restart?.cancel();
     _isPlaying = false;
     _generation++;
     _queue.clear();
     if (_initialised) {
-      try {
-        await _backend.stop();
-      } catch (_) {}
-      // Detach callbacks so a late event from the platform layer doesn't
-      // try to drive a disposed player.
+      // Before the await: the next book's player shares this backend and may
+      // attach its own callbacks meanwhile.
       _backend.onProgress = null;
       _backend.onCompletion = null;
       _backend.onError = null;
+      try {
+        await _backend.stop();
+      } catch (_) {}
     }
   }
 
@@ -276,12 +308,11 @@ class TtsPlayer {
     // re-push even when the `_applied*` snapshot says the value is current.
     var engineChanged = false;
     if (firstApply || _appliedEngineId != s.ttsEngineId) {
-      final eng = s.ttsEngineId;
-      if (eng != null && eng.isNotEmpty) {
-        await _backend.setEngine(eng);
-        if (myGen != _generation) return;
-        engineChanged = !firstApply;
-      }
+      // Empty means none. Said out loud, since the backend outlives this
+      // player and may still hold an engine chosen earlier.
+      await _backend.setEngine(s.ttsEngineId ?? '');
+      if (myGen != _generation) return;
+      engineChanged = !firstApply;
       _appliedEngineId = s.ttsEngineId;
     }
     if (firstApply || engineChanged || _appliedLanguage != s.ttsLanguage) {
@@ -313,40 +344,53 @@ class TtsPlayer {
   }
 
   /// Pulls the next speakable segment off the book and pushes it onto the
-  /// backend's queue. Returns false when end-of-book is reached.
-  ///
-  /// All-image ranges are silently advanced past (the cursor jumps; the
-  /// highlight rolls forward without audio).
+  /// backend's queue. Returns false when there is nothing left to queue, and
+  /// finishes the book if nothing is playing either.
   Future<bool> _enqueueNext() async {
-    final myGen = _generation;
-    final startIdx = _queue.isEmpty
-        ? _currentGlobalIndex
-        : _queue.last.segment.endGlobalIndexExcl;
-
-    if (startIdx >= _totalWords) return false;
-
-    final segment = extractSentenceFrom(_chapters, startIdx);
-    if (segment == null) return false;
-    if (segment.isEmpty) {
-      // Range was all image tokens. Advance cursor past it; no speak().
-      if (_currentGlobalIndex < segment.endGlobalIndexExcl) {
-        final advance = segment.endGlobalIndexExcl - _currentGlobalIndex;
-        _currentGlobalIndex = segment.endGlobalIndexExcl;
-        onWordAdvance?.call(_currentGlobalIndex, advance);
+    SentenceSegment? segment;
+    do {
+      segment = _nextStart < _totalWords
+          ? extractSentenceFrom(_chapters, _nextStart)
+          : null;
+      if (segment == null) {
+        if (_queue.isEmpty) _finishBook();
+        return false;
       }
-      if (myGen != _generation) return false;
-      return _enqueueNext();
-    }
+      _nextStart = segment.endGlobalIndexExcl;
+      // All-image ranges have nothing to say: move on. The highlight
+      // follows when the next spoken word is reached.
+    } while (segment.isEmpty);
 
-    _queue.add(_QueuedSegment(segment, myGen));
+    _queue.add(_QueuedSegment(segment, _generation));
 
     // First in the queue → flush; subsequent → add (pipelined). Settings
-    // (rate included) were applied via _applySettingsIfChanged earlier in
-    // [play] and stay in sync via [setRate] when the user changes them
-    // mid-flight, so we don't re-push them per segment.
+    // were applied via _applySettingsIfChanged earlier in [play], and a
+    // change mid-flight restarts the pipeline (see [setSettings]).
     final mode = _queue.length == 1 ? TtsQueueMode.flush : TtsQueueMode.add;
     await _backend.speak(segment.spokenText, mode: mode);
     return true;
+  }
+
+  void _setWaiting(bool value) {
+    if (_isWaiting == value) return;
+    _isWaiting = value;
+    onWaitingChanged?.call(value);
+  }
+
+  void _advanceTo(int globalIndex) {
+    final target = globalIndex.clamp(0, _totalWords - 1);
+    if (target <= _currentGlobalIndex) return;
+    final advance = target - _currentGlobalIndex;
+    _currentGlobalIndex = target;
+    onWordAdvance?.call(target, advance);
+  }
+
+  void _finishBook() {
+    _isPlaying = false;
+    _setWaiting(false);
+    _restart?.cancel();
+    _advanceTo(_totalWords - 1);
+    onBookFinished?.call();
   }
 
   void _onProgress(int charOffset, int charEnd, String word) {
@@ -358,17 +402,13 @@ class TtsPlayer {
     if (_queue.isEmpty) return;
     final active = _queue.first;
     if (active.generation != _generation) return;
+    _setWaiting(false);
 
     final segment = active.segment;
     final localIdx =
         charOffsetToTokenIndex(segment.tokenCharOffsets, charOffset);
     if (localIdx < 0) return;
-    final targetGlobal = segment.tokenGlobalIndices[localIdx];
-    if (targetGlobal > _currentGlobalIndex && targetGlobal < _totalWords) {
-      final advance = targetGlobal - _currentGlobalIndex;
-      _currentGlobalIndex = targetGlobal;
-      onWordAdvance?.call(_currentGlobalIndex, advance);
-    }
+    _advanceTo(segment.tokenGlobalIndices[localIdx]);
   }
 
   void _onCompletion() {
@@ -377,36 +417,20 @@ class TtsPlayer {
     final finished = _queue.removeFirst();
     if (finished.generation != _generation) return;
 
-    final endIdx = finished.segment.endGlobalIndexExcl;
-    if (endIdx >= _totalWords) {
-      _isPlaying = false;
-      _queue.clear();
-      // Land the cursor on the very last word for a clean visual end.
-      if (_totalWords > 0 && _currentGlobalIndex < _totalWords - 1) {
-        final advance = _totalWords - 1 - _currentGlobalIndex;
-        _currentGlobalIndex = _totalWords - 1;
-        onWordAdvance?.call(_currentGlobalIndex, advance);
-      }
-      onBookFinished?.call();
-      return;
-    }
-
     // Cursor may still be inside the just-finished segment if the engine
     // didn't fire a progress callback on the final token (some engines
     // skip the last word). Align it to the segment end so the next
     // segment starts with a clean handoff.
-    if (_currentGlobalIndex < endIdx) {
-      final advance = endIdx - _currentGlobalIndex;
-      _currentGlobalIndex = endIdx;
-      onWordAdvance?.call(_currentGlobalIndex, advance);
-    }
+    _advanceTo(finished.segment.endGlobalIndexExcl);
 
     // Refill the pipeline so the next segment is queued ahead of time.
     unawaited(_enqueueNext());
   }
 
   void _onErrorInternal(String error) {
+    _restart?.cancel();
     _isPlaying = false;
+    _setWaiting(false);
     _queue.clear();
     onError?.call(error);
   }
