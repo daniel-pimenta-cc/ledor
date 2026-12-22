@@ -152,6 +152,7 @@ final deleteBookProvider =
 
     await tokensDao.deleteTokensForBook(bookId);
     await progressDao.deleteProgressForBook(bookId);
+    await ref.read(bookmarksDaoProvider).deleteAllForBook(bookId);
     await booksDao.deleteBook(bookId);
     // Inline image bytes live outside the DB — drop the whole folder so
     // they don't outlive the book row.
