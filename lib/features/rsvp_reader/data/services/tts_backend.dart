@@ -88,8 +88,9 @@ abstract class TtsBackend {
   /// platform has only one engine (iOS / macOS / Windows).
   Future<List<TtsEngine>> getEngines();
 
-  /// Switches the active engine. Caller passes the [TtsEngine.id]. No-op
-  /// when the backend doesn't support engine selection.
+  /// Switches the active engine. Caller passes the [TtsEngine.id], or an
+  /// empty string to go back to not having chosen one. No-op when the backend
+  /// doesn't support engine selection.
   Future<void> setEngine(String engineId);
 
   /// Selects the voice for subsequent [speak] calls. Pass `null` to clear

@@ -90,6 +90,7 @@ class RoutingTtsBackend implements TtsBackend {
   @override
   Future<void> setEngine(String engineId) async {
     _engineId = engineId;
+    if (engineId.isEmpty) return _system.setEngine(engineId);
     // Also when idle: the voice list is read right after this call.
     try {
       await _system.init();

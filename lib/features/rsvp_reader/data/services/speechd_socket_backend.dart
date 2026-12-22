@@ -49,6 +49,10 @@ class SpeechdSocketBackend implements TtsBackend {
   /// The one whose SPEAK is waiting for the daemon to number it.
   _Utterance? _sending;
 
+  /// Bumped by [stop] and by a flush, so that a [speak] still getting ready
+  /// gives up instead of talking after them.
+  int _generation = 0;
+
   /// Message id of the event block being received.
   String? _eventMessageId;
 
@@ -77,10 +81,16 @@ class SpeechdSocketBackend implements TtsBackend {
   String? _appliedVoiceName;
   String? _appliedEngineId;
 
+  Future<void>? _connecting;
+
+  /// Callers that arrive while the daemon is starting share the wait.
   @override
   Future<void> init() async {
     if (_initialised) return;
+    await (_connecting ??= _open().whenComplete(() => _connecting = null));
+  }
 
+  Future<void> _open() async {
     // ponytail: when the socket is missing (or connect fails), run
     // `speech-dispatcher --spawn` and retry the connect instead of failing,
     // since nothing else starts the daemon for us. Skipped when a test pins
@@ -205,6 +215,8 @@ class SpeechdSocketBackend implements TtsBackend {
 
   @override
   Future<void> setEngine(String engineId) async {
+    // ponytail: SSIP can't unset a module, so after a non-empty one "none" only
+    // takes effect on the next connection. Ask for the default at init if needed.
     _engineId = engineId.isEmpty ? null : engineId;
   }
 
@@ -243,6 +255,8 @@ class SpeechdSocketBackend implements TtsBackend {
     // them play through. The daemon stitches consecutive SPEAK calls
     // together with no audible gap, so add-mode is what gives us
     // pipelining without process spawn costs.
+    if (mode == TtsQueueMode.flush) _generation++;
+    final generation = _generation;
     if (mode == TtsQueueMode.flush) {
       try {
         await _send('CANCEL ALL');
@@ -251,8 +265,9 @@ class SpeechdSocketBackend implements TtsBackend {
     }
 
     await _applyDirtySettings();
+    if (generation != _generation) return;
 
-    _sending = _Utterance(
+    final utterance = _Utterance(
       wordOffsets: wordCharOffsets(text),
       dwell: _computeWordMultipliers(text),
       voiceKey: _voice?.name ?? '',
@@ -265,7 +280,7 @@ class SpeechdSocketBackend implements TtsBackend {
     final escapedText = _escapeForSpeak(text);
     final payload = 'SPEAK\r\n$escapedText\r\n.';
     try {
-      await _send(payload);
+      await _send(payload, utterance: utterance);
     } catch (e) {
       _onError?.call('SSIP SPEAK failed: $e');
       return;
@@ -307,6 +322,7 @@ class SpeechdSocketBackend implements TtsBackend {
 
   @override
   Future<void> stop() async {
+    _generation++;
     if (!_initialised) return;
     _forgetUtterances();
     try {
@@ -343,17 +359,24 @@ class SpeechdSocketBackend implements TtsBackend {
 
   // ---------- Internals ----------
 
-  /// Sends a command and awaits its response. Caller is responsible for
-  /// not interleaving sends — SSIP doesn't multiplex requests.
-  Future<_SsipResponse> _send(String command) {
+  /// Sends a command and awaits its response. SSIP doesn't multiplex
+  /// requests, so each waits for the one before it.
+  Future<_SsipResponse> _send(String command, {_Utterance? utterance}) {
+    final response = _lastSend.then((_) {
+      _sending = utterance;
+      return _sendNow(command);
+    });
+    _lastSend = response.then((_) {}, onError: (_) {});
+    return response;
+  }
+
+  Future<void> _lastSend = Future.value();
+
+  Future<_SsipResponse> _sendNow(String command) {
     final socket = _socket;
     if (socket == null) {
       return Future.error(
           StateError('SpeechdSocketBackend not initialised'));
-    }
-    if (_pendingResponse != null) {
-      return Future.error(
-          StateError('SpeechdSocketBackend has an outstanding command'));
     }
     final completer = Completer<_SsipResponse>();
     _pendingResponse = completer;

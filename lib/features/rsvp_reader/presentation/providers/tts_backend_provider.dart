@@ -34,6 +34,10 @@ final ttsBackendProvider = Provider<TtsBackend>((ref) {
   return backend;
 });
 
+/// Bumped when a voice preview is about to use the backend. The preview's
+/// events would otherwise pass for the narration's.
+final ttsPreviewTicketProvider = StateProvider<int>((_) => 0);
+
 /// The voice that will actually speak under [settings]: the chosen one, or
 /// the bundled default when nothing was chosen and it covers the language.
 String? effectiveVoiceName(DisplaySettings settings) {

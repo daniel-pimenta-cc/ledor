@@ -14,6 +14,7 @@ void main() {
   /// so tests can prove ordering through the backend's serialising queue.
   String? suspendedMethod;
   Completer<void>? gate;
+  String? defaultEngine;
 
   setUp(() {
     log = [];
@@ -25,6 +26,7 @@ void main() {
       if (call.method == suspendedMethod) {
         await gate!.future;
       }
+      if (call.method == 'getDefaultEngine') return defaultEngine;
       return 1;
     });
   });
@@ -91,6 +93,19 @@ void main() {
           if (c.method == 'setEngine' || c.method == 'stop') c.method,
       ];
       expect(sequence, ['stop', 'setEngine', 'stop', 'setEngine']);
+    });
+
+    test('clearing the engine goes back to the default of the device',
+        () async {
+      final backend = FlutterTtsBackend();
+      await backend.setEngine('');
+      expect(log, isEmpty, reason: 'nothing to clear, not even started');
+
+      defaultEngine = 'engine.default';
+      await backend.setEngine('engine.a');
+      await backend.setEngine('');
+      final call = log.lastWhere((c) => c.method == 'setEngine');
+      expect(call.arguments, 'engine.default');
     });
 
     test('operations are serialised: a slow call blocks later ones', () async {

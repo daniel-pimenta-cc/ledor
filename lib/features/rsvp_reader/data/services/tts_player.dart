@@ -205,10 +205,11 @@ class TtsPlayer {
 
   /// Stops the backend and drains the local queue. Idempotent.
   Future<void> pause() async {
+    // Even when idle: a [seek] or a restart may be about to play again.
+    _generation++;
     if (!_isPlaying) return;
     _isPlaying = false;
     _setWaiting(false);
-    _generation++;
     _restart?.cancel();
     _queue.clear();
     // Clear the heartbeat so a subsequent restartIfStalled doesn't fire
@@ -228,14 +229,15 @@ class TtsPlayer {
   /// pipeline is rebuilt from the new position; if paused, only the cursor
   /// moves and the next [play] will pick up the new index.
   Future<void> seek(int globalIndex) async {
-    final clamped = globalIndex.clamp(0, _totalWords == 0 ? 0 : _totalWords - 1);
-    if (_isPlaying) {
-      await pause();
-      _currentGlobalIndex = clamped;
-      await play(fromGlobalIndex: clamped);
-    } else {
-      _currentGlobalIndex = clamped;
-    }
+    _currentGlobalIndex =
+        globalIndex.clamp(0, _totalWords == 0 ? 0 : _totalWords - 1);
+    if (!_isPlaying) return;
+    final stopped = pause();
+    final myGen = _generation;
+    await stopped;
+    if (myGen != _generation) return;
+    // Not the argument: another seek may have come in meanwhile.
+    await play(fromGlobalIndex: _currentGlobalIndex);
   }
 
   /// Restarts playback from the current cursor when the backend has fallen
@@ -254,8 +256,8 @@ class TtsPlayer {
     if (last == null) return;
     if (DateTime.now().difference(last) < _stallThreshold) return;
 
-    final cursor = _currentGlobalIndex;
     _isPlaying = false; // play() refuses when already playing
+    final myGen = ++_generation;
     _queue.clear();
     // A stall usually means the OS killed and recreated the native synth,
     // which comes back with default voice/language/rate — force a full
@@ -264,7 +266,8 @@ class TtsPlayer {
     try {
       await _backend.stop();
     } catch (_) {}
-    await play(fromGlobalIndex: cursor);
+    if (myGen != _generation) return;
+    await play(fromGlobalIndex: _currentGlobalIndex);
   }
 
   Future<void> dispose() async {
@@ -273,14 +276,14 @@ class TtsPlayer {
     _generation++;
     _queue.clear();
     if (_initialised) {
-      try {
-        await _backend.stop();
-      } catch (_) {}
-      // Detach callbacks so a late event from the platform layer doesn't
-      // try to drive a disposed player.
+      // Before the await: the next book's player shares this backend and may
+      // attach its own callbacks meanwhile.
       _backend.onProgress = null;
       _backend.onCompletion = null;
       _backend.onError = null;
+      try {
+        await _backend.stop();
+      } catch (_) {}
     }
   }
 
@@ -305,12 +308,11 @@ class TtsPlayer {
     // re-push even when the `_applied*` snapshot says the value is current.
     var engineChanged = false;
     if (firstApply || _appliedEngineId != s.ttsEngineId) {
-      final eng = s.ttsEngineId;
-      if (eng != null && eng.isNotEmpty) {
-        await _backend.setEngine(eng);
-        if (myGen != _generation) return;
-        engineChanged = !firstApply;
-      }
+      // Empty means none. Said out loud, since the backend outlives this
+      // player and may still hold an engine chosen earlier.
+      await _backend.setEngine(s.ttsEngineId ?? '');
+      if (myGen != _generation) return;
+      engineChanged = !firstApply;
       _appliedEngineId = s.ttsEngineId;
     }
     if (firstApply || engineChanged || _appliedLanguage != s.ttsLanguage) {

@@ -213,6 +213,22 @@ void main() {
       );
     });
 
+    testWidgets('clearing the engine goes back to the bundled voice',
+        (tester) async {
+      await router.setEngine('piper');
+      await router.setLanguage('en-US');
+      await router.setVoice(null);
+      await router.speak('one');
+      expect(system.calls.last, 'speak one');
+
+      await router.setEngine('');
+      await router.setVoice(null);
+      await router.speak('two');
+      await tester.pump();
+      expect(synthesizer.spoken, ['two']);
+      await router.dispose();
+    });
+
     test('lists the bundled voices even without a system engine', () async {
       system.unavailable = true;
       final voices = await router.getVoices();

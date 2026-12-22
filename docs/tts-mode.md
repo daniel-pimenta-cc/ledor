@@ -320,8 +320,11 @@ On Linux there is no audio handler: TTS works, but without media controls or
 a lockscreen notification.
 
 `TtsAudioFocus` (mobile only, through `audio_session`) takes the audio focus
-while narrating and pauses on calls, on other players and when headphones are
-unplugged.
+while narrating. Another player or unplugged headphones pause for good. A call
+or a notification only interrupts: `_isInterrupted` marks the narration as due
+to resume, and the media session keeps saying "playing" meanwhile, because
+Android 12+ doesn't let a service that left the foreground come back from the
+background. A pause from the user in between calls the resume off.
 
 ## TTS engine picker
 

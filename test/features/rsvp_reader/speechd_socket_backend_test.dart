@@ -274,6 +274,27 @@ void main() {
     });
   });
 
+  test('whoever arrives while it is connecting shares the connection',
+      () async {
+    await Future.wait([
+      backend.getVoices(),
+      backend.getEngines(),
+      backend.speak('Hello'),
+    ]);
+    final names = server.received.where((l) => l.contains('CLIENT_NAME'));
+    expect(names, hasLength(1));
+    expect(server.received, contains('Hello'));
+  });
+
+  test('stop() silences a speak that is still getting ready', () async {
+    await backend.init();
+    final speaking = backend.speak('Hello');
+    await Future<void>.value();
+    await backend.stop();
+    await speaking;
+    expect(server.received, isNot(contains('Hello')));
+  });
+
   group('SSIP events', () {
     test('702 END fires completion and flushes progress to the last word',
         () async {

@@ -162,7 +162,8 @@ local DB doesn't have.
 including its `deletedAt`. On apply, a remote tombstone for a bookmark the
 local DB never had is skipped (the shard already carries it).
 `_deleteBookLocally` cascades through `BookmarksDao.deleteAllForBook`, so a
-deleted book needs no per-bookmark tombstones.
+deleted book needs no per-bookmark tombstones. The merge drops the bookmarks of
+every deleted book, or the shard would bring them back.
 
 ## Progress travels as a global cursor
 

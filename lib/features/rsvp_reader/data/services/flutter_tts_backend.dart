@@ -150,8 +150,15 @@ class FlutterTtsBackend implements TtsBackend {
 
   @override
   Future<void> setEngine(String engineId) => _enqueue(() async {
+    if (engineId.isEmpty) {
+      if (_activeEngineId == null) return;
+      // The plugin can't unset an engine, only pick the device's default.
+      final systemDefault = await _tts.getDefaultEngine;
+      if (systemDefault is! String) return;
+      engineId = systemDefault;
+    }
     await init();
-    if (engineId.isEmpty || engineId == _activeEngineId) return;
+    if (engineId == _activeEngineId) return;
     try {
       // flutter_tts never stops or shuts down the outgoing native client on
       // an engine switch — anything still speaking would keep playing over

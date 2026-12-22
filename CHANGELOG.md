@@ -16,8 +16,8 @@ so each version heading below must stay in the `## [x.y.z]` shape.
   ten speakers, offline, nothing to install. It is the default for English;
   system voices are still there for every other language.
 - The play button spins while the voice gets ready.
-- Narration pauses for calls and when headphones are unplugged, and other
-  players pause for it.
+- Narration pauses for calls and notifications and picks up again after them. It
+  stays paused when headphones are unplugged, and other players pause for it.
 
 ### Changed
 
@@ -40,7 +40,11 @@ so each version heading below must stay in the `## [x.y.z]` shape.
   so a killed app doesn't lose it either.
 - On Linux, `Space` and the arrow keys scroll the text in e-reader mode instead
   of starting RSVP and changing the speed.
-- Deleting a book now deletes its bookmarks too (#58).
+- Deleting a book now deletes its bookmarks too, on every synced device (#58).
+- Moving around the text with the narration paused didn't save the new position.
+- Pausing or closing the book right after a skip could leave the voice talking,
+  and switching books mid-narration could freeze the highlight.
+- Previewing a voice during the narration made it skip text.
 
 ## [0.3.1]
 

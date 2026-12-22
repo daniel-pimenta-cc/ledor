@@ -174,6 +174,7 @@ class _TtsVoicePickerSheetState extends ConsumerState<TtsVoicePickerSheet> {
 
   Future<void> _previewVoice(TtsVoice voice, AppLocalizations l10n) async {
     setState(() => _previewing = voice);
+    ref.read(ttsPreviewTicketProvider.notifier).state++;
     final backend = ref.read(ttsBackendProvider);
     try {
       await backend.stop();

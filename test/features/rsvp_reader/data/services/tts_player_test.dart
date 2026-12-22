@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledor/features/epub_import/domain/entities/chapter.dart';
@@ -47,6 +49,7 @@ class _RecorderBackend implements TtsBackend {
   int setLanguageCount = 0;
   int setEngineCount = 0;
   bool stopCalled = false;
+  Completer<void>? stopGate;
 
   TtsProgressHandler? _onProgress;
   VoidCallback? _onCompletion;
@@ -97,6 +100,7 @@ class _RecorderBackend implements TtsBackend {
   @override
   Future<void> stop() async {
     stopCalled = true;
+    await stopGate?.future;
   }
 
   @override
@@ -277,6 +281,65 @@ void main() {
     expect(backend.speakTexts, ['alpha beta gamma', 'beta gamma']);
     expect(backend.setRateCount, 2);
     await player.dispose();
+  });
+
+  group('while a seek waits for the backend to stop', () {
+    late _RecorderBackend backend;
+    late TtsPlayer player;
+
+    setUp(() async {
+      backend = _RecorderBackend();
+      player = TtsPlayer(backend);
+      player.setContent([
+        _chapter('one', ['a', 'b', 'c', 'd'], 0),
+      ], 4);
+      await player.play(fromGlobalIndex: 0);
+      backend.speakTexts.clear();
+      backend.stopGate = Completer();
+      unawaited(player.seek(1));
+    });
+
+    test('a pause keeps it silent', () async {
+      unawaited(player.pause());
+      backend.stopGate!.complete();
+      await _pump();
+      expect(backend.speakTexts, isEmpty);
+    });
+
+    test('so does closing the book', () async {
+      unawaited(player.dispose());
+      backend.stopGate!.complete();
+      await _pump();
+      expect(backend.speakTexts, isEmpty);
+    });
+
+    test('a second seek wins', () async {
+      unawaited(player.seek(2));
+      backend.stopGate!.complete();
+      await _pump();
+      expect(backend.speakTexts, ['c d']);
+    });
+  });
+
+  test('closing a book leaves the callbacks of the next one alone', () async {
+    final backend = _RecorderBackend();
+    final chapters = [
+      _chapter('one', ['alpha', 'beta'], 0),
+    ];
+    final old = TtsPlayer(backend)..setContent(chapters, 2);
+    await old.play(fromGlobalIndex: 0);
+    backend.stopGate = Completer();
+    unawaited(old.dispose());
+
+    var index = 0;
+    final next = TtsPlayer(backend)..setContent(chapters, 2);
+    next.onWordAdvance = (i, _) => index = i;
+    await next.init();
+    backend.stopGate!.complete();
+    await _pump();
+    await next.play(fromGlobalIndex: 0);
+    backend.emitProgress(6, 10, 'beta');
+    expect(index, 1);
   });
 
   test('waits from play until the voice is heard, or the user pauses',

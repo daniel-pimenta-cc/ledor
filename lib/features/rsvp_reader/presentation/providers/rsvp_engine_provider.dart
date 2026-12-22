@@ -76,10 +76,14 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
 
   /// Null on desktop, where narrating doesn't silence other apps.
   late final TtsAudioFocus? _audioFocus = PlatformCapabilities.isMobile
-      ? TtsAudioFocus(onInterrupted: () {
-          if (mounted && state.mode == ReaderMode.tts) pause();
-        })
+      ? TtsAudioFocus(
+          onInterrupted: onAudioInterrupted,
+          onInterruptionEnded: onAudioInterruptionEnded,
+        )
       : null;
+
+  /// Paused by something that will give the audio back, and due to resume.
+  bool _isInterrupted = false;
 
   /// Book title cached during _loadBook for the media notification. Falls
   /// back to the book id if the lookup fails or the title is empty.
@@ -96,6 +100,9 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     _ref.listen<DisplaySettings>(displaySettingsProvider, (_, next) {
       if (!mounted) return;
       updateDisplaySettings((s) => next.copyWith(wpm: s.wpm));
+    });
+    _ref.listen<int>(ttsPreviewTicketProvider, (_, _) {
+      if (mounted && state.mode == ReaderMode.tts) pause();
     });
     _initFuture = _loadBook();
   }
@@ -319,6 +326,7 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     // sentence still needs to be spoken; the player's onBookFinished
     // callback bumps finishTicket.
     if (state.mode == ReaderMode.tts) {
+      _isInterrupted = false;
       _startSession();
       state = state.copyWith(isPlaying: true);
       _pushSettingsToPlayer();
@@ -355,16 +363,18 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
   }
 
   void pause() {
+    if (_isInterrupted) {
+      // The user would rather not have it back.
+      _isInterrupted = false;
+      _pushPlaybackState(false);
+    }
     if (!state.isPlaying) return;
 
     // TTS path: stop the backend, keep mode == tts so the reader stays on
     // the scroll-with-highlight view. The user expects the same screen
     // they were on, just without sound.
     if (state.mode == ReaderMode.tts) {
-      unawaited(_ttsPlayer?.pause());
-      state = state.copyWith(isPlaying: false);
-      _flushSession();
-      _saveProgress();
+      _stopNarration();
       _pushPlaybackState(false);
       return;
     }
@@ -373,6 +383,30 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     state = state.copyWith(isPlaying: false, mode: ReaderMode.scroll);
     _flushSession();
     _saveProgress();
+  }
+
+  void _stopNarration() {
+    unawaited(_ttsPlayer?.pause());
+    state = state.copyWith(isPlaying: false);
+    _flushSession();
+    _saveProgress();
+  }
+
+  @visibleForTesting
+  void onAudioInterrupted({required bool isTemporary}) {
+    if (!mounted || state.mode != ReaderMode.tts) return;
+    if (!isTemporary) return pause();
+    if (!state.isPlaying) return;
+    _stopNarration();
+    // The OS still sees a player: once out of the foreground, Android 12+
+    // wouldn't let it back in, nor give the focus back if it was returned.
+    _isInterrupted = true;
+  }
+
+  @visibleForTesting
+  void onAudioInterruptionEnded({required bool mayResume}) {
+    if (!mounted || !_isInterrupted) return;
+    mayResume ? play() : pause();
   }
 
   void togglePlayPause() {
@@ -403,13 +437,9 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
   }
 
   void enterEreaderMode() {
+    if (state.mode == ReaderMode.tts) pause();
     if (state.isPlaying) {
-      if (state.mode == ReaderMode.tts) {
-        unawaited(_ttsPlayer?.pause());
-        _pushPlaybackState(false);
-      } else {
-        _ticker?.stop();
-      }
+      _ticker?.stop();
       _flushSession();
     }
     state = state.copyWith(isPlaying: false, mode: ReaderMode.ereader);
@@ -489,12 +519,8 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
   /// the session if needed.
   void exitTtsMode() {
     if (state.mode != ReaderMode.tts) return;
-    if (state.isPlaying) {
-      unawaited(_ttsPlayer?.pause());
-      _flushSession();
-      _pushPlaybackState(false);
-    }
-    state = state.copyWith(isPlaying: false, mode: ReaderMode.scroll);
+    pause();
+    state = state.copyWith(mode: ReaderMode.scroll);
     _unbindAudioHandler();
     unawaited(_saveProgress());
   }
@@ -584,7 +610,6 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     // TTS mode: the player rebuilds its pipeline from the new position.
     if (state.mode == ReaderMode.tts) {
       unawaited(_ttsPlayer?.seek(clamped));
-      return;
     }
 
     if (!state.isPlaying) _scheduleSaveProgress();
@@ -856,12 +881,13 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     sync.schedulePush();
   }
 
-  /// Keeps a killed app from losing a long listen. Doesn't push to Drive nor
-  /// count as saved, so the pause that follows still does both.
+  /// Keeps a killed app from losing a long listen. Doesn't push to Drive, and
+  /// leaves the pause that follows to save again, wherever it happens.
   void _autosaveWhilePlaying() {
     final moved = (state.globalWordIndex - _lastAutosavedWordIndex).abs();
     if (moved < AppConstants.autosaveWordInterval) return;
     _lastAutosavedWordIndex = state.globalWordIndex;
+    _lastSavedWordIndex = -1;
     unawaited(_writeProgress());
   }
 

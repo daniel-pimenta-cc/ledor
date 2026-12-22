@@ -20,9 +20,7 @@ final ttsVoicesProvider = FutureProvider<List<TtsVoice>>((ref) async {
     displaySettingsProvider.select((s) => s.ttsEngineId),
   );
   await backend.init();
-  if (engineId != null && engineId.isNotEmpty) {
-    await backend.setEngine(engineId);
-  }
+  await backend.setEngine(engineId ?? '');
   final voices = await backend.getVoices();
   // Stable ordering: the bundled voices in their own order, then locale
   // (so the picker can group), then name.
