@@ -127,6 +127,7 @@
   "emptyArticlesSubtitle": "Paste a URL to read any web article in RSVP",
   "bookFinished": "You finished the book!",
   "tapToPause": "Tap to pause",
+  "voiceStarting": "Preparing the voice",
   "tapToResume": "Tap to resume",
   "readerModeTooltip": "Reading mode",
   "readerModeRsvp": "RSVP",

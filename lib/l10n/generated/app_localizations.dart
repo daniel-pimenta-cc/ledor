@@ -542,6 +542,12 @@ abstract class AppLocalizations {
   /// **'Tap to pause'**
   String get tapToPause;
 
+  /// No description provided for @voiceStarting.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing the voice'**
+  String get voiceStarting;
+
   /// No description provided for @tapToResume.
   ///
   /// In en, this message translates to:

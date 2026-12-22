@@ -152,6 +152,9 @@ A settings change while playing restarts the speech from the current word after
 400 ms (`setSettings`). What is queued was synthesised with the old voice and
 rate and can be over a minute long.
 
+Between `play()` and the first `onProgress`, `onWaitingChanged` keeps
+`RsvpState.isVoiceStarting` true, and the play button spins.
+
 Stall detection: every `onProgress` callback updates `_lastProgressAt`.
 `restartIfStalled()` restarts only when the last heartbeat is older than
 `_stallThreshold` (10 s); a null heartbeat (paused, or not speaking yet) counts

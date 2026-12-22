@@ -49,6 +49,9 @@ class RsvpState {
   final int wpm;
   final bool isPlaying;
   final bool isLoading;
+
+  /// Narration was asked for but nothing is heard yet.
+  final bool isVoiceStarting;
   final ReaderMode mode;
   final DisplaySettings displaySettings;
 
@@ -69,6 +72,7 @@ class RsvpState {
     this.wpm = 300,
     this.isPlaying = false,
     this.isLoading = true,
+    this.isVoiceStarting = false,
     this.mode = ReaderMode.scroll,
     this.displaySettings = const DisplaySettings(),
     this.finishTicket = 0,
@@ -109,6 +113,7 @@ class RsvpState {
     int? wpm,
     bool? isPlaying,
     bool? isLoading,
+    bool? isVoiceStarting,
     ReaderMode? mode,
     DisplaySettings? displaySettings,
     int? finishTicket,
@@ -124,6 +129,7 @@ class RsvpState {
       wpm: wpm ?? this.wpm,
       isPlaying: isPlaying ?? this.isPlaying,
       isLoading: isLoading ?? this.isLoading,
+      isVoiceStarting: isVoiceStarting ?? this.isVoiceStarting,
       mode: mode ?? this.mode,
       displaySettings: displaySettings ?? this.displaySettings,
       finishTicket: finishTicket ?? this.finishTicket,

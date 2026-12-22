@@ -315,7 +315,7 @@ void main() {
       server.sendEvent(['702-43', '702-1', '702 END']);
       await done.future.timeout(const Duration(seconds: 5));
 
-      expect(events, [6, 'done', 21, 'done']);
+      expect(events, [0, 6, 'done', 0, 21, 'done']);
     });
 
     test('late events of a cancelled message are ignored', () async {
@@ -335,7 +335,7 @@ void main() {
       server.sendEvent(['702-43', '702-1', '702 END']);
       await done.future.timeout(const Duration(seconds: 5));
 
-      expect(events, [6, 'done']);
+      expect(events, [0, 6, 'done']);
     });
   });
 

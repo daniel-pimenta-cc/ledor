@@ -629,6 +629,7 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     final backend = _ref.read(ttsBackendProvider);
     final player = TtsPlayer(backend);
     player.onWordAdvance = _onPlayerWordAdvance;
+    player.onWaitingChanged = _onPlayerWaitingChanged;
     player.onBookFinished = _onPlayerBookFinished;
     player.onError = _onPlayerError;
     _ttsPlayer = player;
@@ -656,6 +657,11 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
       _wordsInSession += wordsAdvanced;
     }
     _autosaveWhilePlaying();
+  }
+
+  void _onPlayerWaitingChanged(bool isWaiting) {
+    if (!mounted) return;
+    state = state.copyWith(isVoiceStarting: isWaiting);
   }
 
   void _onPlayerBookFinished() {

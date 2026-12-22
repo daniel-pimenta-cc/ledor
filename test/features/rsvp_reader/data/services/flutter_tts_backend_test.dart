@@ -52,6 +52,21 @@ void main() {
   });
 
   group('FlutterTtsBackend', () {
+    test('the start of an utterance counts as progress', () async {
+      final backend = FlutterTtsBackend();
+      final offsets = <int>[];
+      backend.onProgress = (start, _, _) => offsets.add(start);
+      await backend.init();
+
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(const MethodCall('speak.onStart')),
+        (_) {},
+      );
+      expect(offsets, [0]);
+    });
+
     test('setRate sends the converted value to the plugin', () async {
       final backend = FlutterTtsBackend();
       await backend.setRate(1.0);

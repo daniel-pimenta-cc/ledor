@@ -15,6 +15,7 @@ so each version heading below must stay in the `## [x.y.z]` shape.
 - A natural English voice built into the app, the same on Android and Linux:
   ten speakers, offline, nothing to install. It is the default for English;
   system voices are still there for every other language.
+- The play button spins while the voice gets ready.
 - Narration pauses for calls and when headphones are unplugged, and other
   players pause for it.
 

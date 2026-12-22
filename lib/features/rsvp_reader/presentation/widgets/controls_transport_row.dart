@@ -47,6 +47,8 @@ class ControlsTransportRow extends StatelessWidget {
         _PlayButton(
           settings: settings,
           isPlaying: state.isPlaying,
+          isStarting: state.isVoiceStarting,
+          startingLabel: l10n.voiceStarting,
           onTap: onPlayPause,
         ),
         const SizedBox(width: AppSpacing.lg),
@@ -88,11 +90,17 @@ class ControlsTransportRow extends StatelessWidget {
 class _PlayButton extends StatelessWidget {
   final DisplaySettings settings;
   final bool isPlaying;
+
+  /// Spins a ring around the button, which still pauses.
+  final bool isStarting;
+  final String startingLabel;
   final VoidCallback onTap;
 
   const _PlayButton({
     required this.settings,
     required this.isPlaying,
+    required this.isStarting,
+    required this.startingLabel,
     required this.onTap,
   });
 
@@ -108,21 +116,37 @@ class _PlayButton extends StatelessWidget {
         child: SizedBox(
           width: 64,
           height: 64,
-          child: Center(
-            child: AnimatedSwitcher(
-              duration: AppDurations.fast,
-              switchInCurve: AppCurves.standard,
-              transitionBuilder: (child, anim) => ScaleTransition(
-                scale: Tween<double>(begin: 0.7, end: 1.0).animate(anim),
-                child: FadeTransition(opacity: anim, child: child),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              AnimatedSwitcher(
+                duration: AppDurations.base,
+                child: isStarting
+                    ? SizedBox.square(
+                        dimension: 54,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 3,
+                          semanticsLabel: startingLabel,
+                        ),
+                      )
+                    : null,
               ),
-              child: Icon(
-                isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                key: ValueKey(isPlaying),
-                color: Colors.white,
-                size: 36,
+              AnimatedSwitcher(
+                duration: AppDurations.fast,
+                switchInCurve: AppCurves.standard,
+                transitionBuilder: (child, anim) => ScaleTransition(
+                  scale: Tween<double>(begin: 0.7, end: 1.0).animate(anim),
+                  child: FadeTransition(opacity: anim, child: child),
+                ),
+                child: Icon(
+                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  key: ValueKey(isPlaying),
+                  color: Colors.white,
+                  size: 36,
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),

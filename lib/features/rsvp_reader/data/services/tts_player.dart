@@ -53,6 +53,10 @@ class TtsPlayer {
   /// progress, larger for image-only ranges that were skipped silently).
   void Function(int newGlobalIndex, int wordsAdvanced)? onWordAdvance;
 
+  /// Fires when the player starts and stops waiting for the backend to make a
+  /// sound: synthesis takes a moment, more so while a voice is loading.
+  void Function(bool isWaiting)? onWaitingChanged;
+
   /// Fires once when the last segment of the book finishes playing.
   VoidCallback? onBookFinished;
 
@@ -68,6 +72,7 @@ class TtsPlayer {
   int _nextStart = 0;
   Timer? _restart;
   bool _isPlaying = false;
+  bool _isWaiting = false;
   bool _initialised = false;
 
   /// Bumped on every action that should invalidate in-flight callbacks
@@ -177,6 +182,7 @@ class TtsPlayer {
     final myGen = _generation;
     _currentGlobalIndex = fromGlobalIndex.clamp(0, _totalWords - 1);
     _nextStart = _currentGlobalIndex;
+    _setWaiting(true);
 
     try {
       await init();
@@ -191,6 +197,7 @@ class TtsPlayer {
     } catch (e) {
       if (myGen != _generation) return;
       _isPlaying = false;
+      _setWaiting(false);
       _queue.clear();
       onError?.call(e.toString());
     }
@@ -200,6 +207,7 @@ class TtsPlayer {
   Future<void> pause() async {
     if (!_isPlaying) return;
     _isPlaying = false;
+    _setWaiting(false);
     _generation++;
     _restart?.cancel();
     _queue.clear();
@@ -361,6 +369,12 @@ class TtsPlayer {
     return true;
   }
 
+  void _setWaiting(bool value) {
+    if (_isWaiting == value) return;
+    _isWaiting = value;
+    onWaitingChanged?.call(value);
+  }
+
   void _advanceTo(int globalIndex) {
     final target = globalIndex.clamp(0, _totalWords - 1);
     if (target <= _currentGlobalIndex) return;
@@ -371,6 +385,7 @@ class TtsPlayer {
 
   void _finishBook() {
     _isPlaying = false;
+    _setWaiting(false);
     _restart?.cancel();
     _advanceTo(_totalWords - 1);
     onBookFinished?.call();
@@ -385,6 +400,7 @@ class TtsPlayer {
     if (_queue.isEmpty) return;
     final active = _queue.first;
     if (active.generation != _generation) return;
+    _setWaiting(false);
 
     final segment = active.segment;
     final localIdx =
@@ -412,6 +428,7 @@ class TtsPlayer {
   void _onErrorInternal(String error) {
     _restart?.cancel();
     _isPlaying = false;
+    _setWaiting(false);
     _queue.clear();
     onError?.call(error);
   }

@@ -277,6 +277,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get tapToPause => 'Toque para pausar';
 
   @override
+  String get voiceStarting => 'Preparando a voz';
+
+  @override
   String get tapToResume => 'Toque para retomar';
 
   @override

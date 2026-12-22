@@ -430,6 +430,7 @@ class SpeechdSocketBackend implements TtsBackend {
     switch (code) {
       case 701: // BEGIN
         utterance.startedAt = DateTime.now();
+        _onProgress?.call(0, 0, '');
         _startWordTimer(utterance);
         break;
       case 702: // END

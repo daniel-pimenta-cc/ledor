@@ -57,6 +57,8 @@ class FlutterTtsBackend implements TtsBackend {
   Future<void> init() => _initFuture ??= _initImpl();
 
   Future<void> _initImpl() async {
+    // Some Android engines never report words: this is their only sign of life.
+    _tts.setStartHandler(() => _onProgress?.call(0, 0, ''));
     _tts.setProgressHandler((String text, int start, int end, String word) {
       _onProgress?.call(start, end, word);
     });

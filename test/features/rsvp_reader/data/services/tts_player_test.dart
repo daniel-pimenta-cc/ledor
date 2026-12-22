@@ -279,6 +279,28 @@ void main() {
     await player.dispose();
   });
 
+  test('waits from play until the voice is heard, or the user pauses',
+      () async {
+    final backend = _RecorderBackend();
+    final player = TtsPlayer(backend);
+    final waiting = <bool>[];
+    player.onWaitingChanged = waiting.add;
+    player.setContent([
+      _chapter('one', ['alpha', 'beta'], 0),
+    ], 2);
+
+    await player.play(fromGlobalIndex: 0);
+    expect(waiting, [true]);
+    backend.emitProgress(0, 5, 'alpha');
+    backend.emitProgress(6, 10, 'beta');
+    expect(waiting, [true, false]);
+
+    await player.seek(0);
+    expect(waiting, [true, false, true]);
+    await player.pause();
+    expect(waiting, [true, false, true, false]);
+  });
+
   group('TtsPlayer pause clears heartbeat', () {
     test('pause resets _lastProgressAt so a stale heartbeat does not trigger',
         () async {
