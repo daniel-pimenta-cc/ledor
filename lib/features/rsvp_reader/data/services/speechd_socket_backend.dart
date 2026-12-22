@@ -42,22 +42,24 @@ class SpeechdSocketBackend implements TtsBackend {
   VoidCallback? _onCompletion;
   void Function(String)? _onError;
 
-  // Periodic word-boundary emitter for the active utterance.
+  /// What is queued in the daemon, by message id: the player keeps a second
+  /// chunk waiting while the first one plays.
+  final Map<String, _Utterance> _utterances = {};
+
+  /// The one whose SPEAK is waiting for the daemon to number it.
+  _Utterance? _sending;
+
+  /// Message id of the event block being received.
+  String? _eventMessageId;
+
   Timer? _wordTimer;
-  List<int> _currentWordOffsets = const [];
-  // Per-word delay multipliers — words ending in punctuation get extra
-  // dwell time so the highlight doesn't run ahead of the TTS, which
-  // pauses naturally at commas / full stops.
-  List<double> _currentWordMultipliers = const [];
-  int _currentWordCursor = 0;
-  int _currentBasePeriodMs = 200;
+
   // Empirical WPM baseline for the current backend+voice, measured from
   // the previous utterance's BEGIN-to-END elapsed time / word count.
   // Per-voice cache so switching voices doesn't carry over a stale rate.
-  // Null until we've completed at least one utterance, falling back to a
+  // Empty until we've completed at least one utterance, falling back to a
   // conservative neural-TTS-friendly default (~150 WPM at rate=1.0).
   final Map<String, double> _empiricalWpmPerVoice = {};
-  DateTime? _utteranceStartedAt;
 
   // Latest settings; applied before each speak() so a settings change
   // reaches the daemon without us having to track dirty flags.
@@ -245,15 +247,17 @@ class SpeechdSocketBackend implements TtsBackend {
       try {
         await _send('CANCEL ALL');
       } catch (_) {}
-      _resetWordTimerState();
+      _forgetUtterances();
     }
 
     await _applyDirtySettings();
 
-    // Pre-compute the word offsets for the timer-based progress callback.
-    _currentWordOffsets = wordCharOffsets(text);
-    _currentWordMultipliers = _computeWordMultipliers(text);
-    _currentWordCursor = 0;
+    _sending = _Utterance(
+      wordOffsets: wordCharOffsets(text),
+      dwell: _computeWordMultipliers(text),
+      voiceKey: _voice?.name ?? '',
+      rate: _rate,
+    );
 
     // SSIP SPEAK takes the text as a "data block" terminated by a single "."
     // on its own line. To send a literal "." at the start of a line we'd
@@ -304,7 +308,7 @@ class SpeechdSocketBackend implements TtsBackend {
   @override
   Future<void> stop() async {
     if (!_initialised) return;
-    _resetWordTimerState();
+    _forgetUtterances();
     try {
       await _send('CANCEL ALL');
     } catch (_) {
@@ -314,7 +318,7 @@ class SpeechdSocketBackend implements TtsBackend {
 
   @override
   Future<void> dispose() async {
-    _resetWordTimerState();
+    _forgetUtterances();
     try {
       if (_initialised) await _send('QUIT');
     } catch (_) {}
@@ -390,7 +394,13 @@ class SpeechdSocketBackend implements TtsBackend {
       // (BEGIN/END/...). Acting on the metadata lines would fire the
       // handler three times per event and start the word timer twice
       // before the real BEGIN arrives.
-      if (separator == ' ') _handleEvent(code, body);
+      if (separator == ' ') {
+        _handleEvent(code, _eventMessageId);
+        _eventMessageId = null;
+      } else {
+        // The message id comes first, then the client id.
+        _eventMessageId ??= body.trim();
+      }
       return;
     }
 
@@ -399,6 +409,13 @@ class SpeechdSocketBackend implements TtsBackend {
     if (separator == '-') {
       _responseLines.add(body);
     } else {
+      // Here and not in [speak]: BEGIN may be the very next line, before the
+      // caller awaiting this response gets to run.
+      final sending = _sending;
+      if (code == 225 && sending != null && _responseLines.isNotEmpty) {
+        _utterances[_responseLines.first.trim()] = sending;
+        _sending = null;
+      }
       pending.complete(
           _SsipResponse(code, _responseLines.toList(), body));
       _responseLines.clear();
@@ -406,24 +423,32 @@ class SpeechdSocketBackend implements TtsBackend {
     }
   }
 
-  void _handleEvent(int code, String body) {
+  void _handleEvent(int code, String? messageId) {
+    // Unknown when it was cancelled by us: its late events are nobody's.
+    final utterance = _utterances[messageId];
+    if (utterance == null) return;
     switch (code) {
       case 701: // BEGIN
-        _utteranceStartedAt = DateTime.now();
-        _startWordTimer();
+        utterance.startedAt = DateTime.now();
+        _startWordTimer(utterance);
         break;
       case 702: // END
-        _captureEmpiricalWpm();
+        _utterances.remove(messageId);
+        _captureEmpiricalWpm(utterance);
         _stopWordTimer();
-        _flushRemainingWordCallbacks();
+        if (utterance.cursor < utterance.wordOffsets.length) {
+          final last = utterance.wordOffsets.last;
+          _onProgress?.call(last, last, '');
+        }
         _onCompletion?.call();
         break;
       case 703: // INDEX_MARK <name>
         // No marks emitted by us yet — leave for future SSML integration.
         break;
       case 704: // CANCEL
-        _resetWordTimerState();
         // Don't fire completion: caller initiated the cancel.
+        _utterances.remove(messageId);
+        _stopWordTimer();
         break;
       case 705: // PAUSE
       case 706: // RESUME
@@ -432,38 +457,31 @@ class SpeechdSocketBackend implements TtsBackend {
     }
   }
 
-  void _startWordTimer() {
+  void _startWordTimer(_Utterance utterance) {
     _wordTimer?.cancel();
-    if (_currentWordOffsets.isEmpty) return;
     // Baseline derived from the last measured utterance for this voice.
     // Falls back to 150 WPM — closer to neural backends (Piper, RHVoice)
     // than the 200 WPM that flutter_tts averages, so the very first
     // utterance doesn't run badly ahead of the audio.
-    final voiceKey = _voice?.name ?? '';
-    final baselineAtRateOne = _empiricalWpmPerVoice[voiceKey] ?? 150.0;
-    final effectiveWpm = (baselineAtRateOne * _rate).clamp(60, 800);
-    _currentBasePeriodMs = (60000.0 / effectiveWpm).clamp(80, 2000).round();
-    _scheduleNextWord();
+    final baseline = _empiricalWpmPerVoice[utterance.voiceKey] ?? 150.0;
+    final effectiveWpm = (baseline * utterance.rate).clamp(60, 800);
+    _scheduleNextWord(
+      utterance,
+      (60000.0 / effectiveWpm).clamp(80, 2000).toDouble(),
+    );
   }
 
-  void _scheduleNextWord() {
-    if (_currentWordCursor >= _currentWordOffsets.length) {
+  void _scheduleNextWord(_Utterance utterance, double basePeriodMs) {
+    final cursor = utterance.cursor;
+    if (cursor >= utterance.wordOffsets.length) {
       _wordTimer = null;
       return;
     }
-    final mult = _currentWordCursor < _currentWordMultipliers.length
-        ? _currentWordMultipliers[_currentWordCursor]
-        : 1.0;
-    final delayMs = (_currentBasePeriodMs * mult).round();
-    _wordTimer = Timer(Duration(milliseconds: delayMs), () {
-      if (_currentWordCursor >= _currentWordOffsets.length) {
-        _wordTimer = null;
-        return;
-      }
-      final offset = _currentWordOffsets[_currentWordCursor];
+    final delay = (basePeriodMs * utterance.dwell[cursor]).round();
+    _wordTimer = Timer(Duration(milliseconds: delay), () {
+      final offset = utterance.wordOffsets[utterance.cursor++];
       _onProgress?.call(offset, offset, '');
-      _currentWordCursor++;
-      _scheduleNextWord();
+      _scheduleNextWord(utterance, basePeriodMs);
     });
   }
 
@@ -475,18 +493,17 @@ class SpeechdSocketBackend implements TtsBackend {
   /// Updates the per-voice WPM cache from the just-ended utterance. We
   /// divide back out the current rate so the cached value is comparable
   /// across rate changes (cache holds the baseline at rate=1.0).
-  void _captureEmpiricalWpm() {
-    final started = _utteranceStartedAt;
-    _utteranceStartedAt = null;
+  void _captureEmpiricalWpm(_Utterance utterance) {
+    final started = utterance.startedAt;
     if (started == null) return;
-    final wordCount = _currentWordOffsets.length;
+    final wordCount = utterance.wordOffsets.length;
     if (wordCount < 5) return; // too few words to be statistically useful
     final elapsedMs = DateTime.now().difference(started).inMilliseconds;
     if (elapsedMs < 500) return; // implausibly fast — likely a cancel race
     final wpm = (wordCount * 60000.0) / elapsedMs;
-    if (_rate <= 0) return;
-    final baseline = wpm / _rate;
-    final voiceKey = _voice?.name ?? '';
+    if (utterance.rate <= 0) return;
+    final baseline = wpm / utterance.rate;
+    final voiceKey = utterance.voiceKey;
     // Light low-pass: 70% old, 30% new. Smooths out one-off noise (e.g. a
     // single short utterance with long initial silence) without losing
     // responsiveness when the user actually switches voices.
@@ -495,21 +512,10 @@ class SpeechdSocketBackend implements TtsBackend {
     _empiricalWpmPerVoice[voiceKey] = smoothed.clamp(60.0, 800.0);
   }
 
-  void _flushRemainingWordCallbacks() {
-    if (_currentWordOffsets.isEmpty) return;
-    if (_currentWordCursor < _currentWordOffsets.length) {
-      final last = _currentWordOffsets.last;
-      _onProgress?.call(last, last, '');
-    }
-    _currentWordOffsets = const [];
-    _currentWordCursor = 0;
-  }
-
-  void _resetWordTimerState() {
+  void _forgetUtterances() {
     _stopWordTimer();
-    _currentWordOffsets = const [];
-    _currentWordMultipliers = const [];
-    _currentWordCursor = 0;
+    _utterances.clear();
+    _sending = null;
   }
 
   /// Computes a per-word dwell multiplier from the utterance text. Words
@@ -588,6 +594,25 @@ class SpeechdSocketBackend implements TtsBackend {
 
   @visibleForTesting
   static String escapeForSpeakForTest(String text) => _escapeForSpeak(text);
+}
+
+/// The words of one SPEAK and how fast they were asked for.
+class _Utterance {
+  final List<int> wordOffsets;
+
+  /// Relative time spent on each word.
+  final List<double> dwell;
+  final String voiceKey;
+  final double rate;
+  int cursor = 0;
+  DateTime? startedAt;
+
+  _Utterance({
+    required this.wordOffsets,
+    required this.dwell,
+    required this.voiceKey,
+    required this.rate,
+  });
 }
 
 class _SsipResponse {

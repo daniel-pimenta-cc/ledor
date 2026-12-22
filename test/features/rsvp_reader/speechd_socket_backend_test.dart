@@ -29,6 +29,9 @@ class FakeSsipServer {
   Socket? _client;
   bool _inSpeakBlock = false;
 
+  /// Id given to the next message, counting up from there.
+  int nextMessageId = 42;
+
   List<String> voiceRows = const ['robert\ten-GB\tmale1'];
   List<String> moduleRows = const ['espeak-ng', 'piper'];
 
@@ -60,7 +63,7 @@ class FakeSsipServer {
     if (_inSpeakBlock) {
       if (line == '.') {
         _inSpeakBlock = false;
-        _reply('225-42');
+        _reply('225-${nextMessageId++}');
         _reply('225 OK MESSAGE QUEUED');
       }
       return; // data-block body lines get no per-line reply
@@ -291,6 +294,48 @@ void main() {
 
       // END flushes the remaining word callbacks up to the last offset.
       expect(progressOffsets, contains(6));
+    });
+
+    test('a chunk waiting in the queue does not move the highlight of the '
+        'one playing', () async {
+      final events = <Object>[];
+      final done = Completer<void>();
+      backend.onProgress = (offset, _, _) => events.add(offset);
+      backend.onCompletion = () {
+        events.add('done');
+        if (events.where((e) => e == 'done').length == 2) done.complete();
+      };
+
+      await backend.speak('Hello world'); // message 42, words at 0 and 6
+      await backend.speak('Extraordinarily long words',
+          mode: TtsQueueMode.add); // message 43, words at 0, 16 and 21
+      server.sendEvent(['701-42', '701-1', '701 BEGIN']);
+      server.sendEvent(['702-42', '702-1', '702 END']);
+      server.sendEvent(['701-43', '701-1', '701 BEGIN']);
+      server.sendEvent(['702-43', '702-1', '702 END']);
+      await done.future.timeout(const Duration(seconds: 5));
+
+      expect(events, [6, 'done', 21, 'done']);
+    });
+
+    test('late events of a cancelled message are ignored', () async {
+      final events = <Object>[];
+      final done = Completer<void>();
+      backend.onProgress = (offset, _, _) => events.add(offset);
+      backend.onCompletion = () {
+        events.add('done');
+        if (!done.isCompleted) done.complete();
+      };
+
+      await backend.speak('Hello world');
+      await backend.speak('Again now'); // flushes the first
+      server.sendEvent(['702-42', '702-1', '702 END']);
+      server.sendEvent(['704-42', '704-1', '704 CANCELED']);
+      server.sendEvent(['701-43', '701-1', '701 BEGIN']);
+      server.sendEvent(['702-43', '702-1', '702 END']);
+      await done.future.timeout(const Duration(seconds: 5));
+
+      expect(events, [6, 'done']);
     });
   });
 
