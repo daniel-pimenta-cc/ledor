@@ -8,7 +8,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 Release notes on GitHub are taken verbatim from the section matching the tag,
 so each version heading below must stay in the `## [x.y.z]` shape.
 
-## [Unreleased]
+## [0.4.0]
 
 ### Added
 
@@ -25,10 +25,16 @@ so each version heading below must stay in the `## [x.y.z]` shape.
   the current word.
 - Android downloads are now one APK per architecture. Pick `arm64-v8a` unless
   your phone is an old 32-bit one (`armeabi-v7a`).
+- In RSVP, a dash on its own (dialogue lines) is shown together with the next
+  word instead of flashing by itself. Thanks @bezig01 (#54).
 - iOS builds now require iOS 16.
 
 ### Fixed
 
+- Books converted from FB2 failed to import as if they were empty. Thanks
+  @bezig01 (#50).
+- The focus letter and its marks no longer drift apart on long words. Thanks
+  @bezig01 (#52).
 - Books with chapters made only of images could crash the narration, and books
   that end in an image never counted as finished.
 - Hyphenated words were read in two pieces, headings ran into the text below,
