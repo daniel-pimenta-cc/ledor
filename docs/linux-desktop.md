@@ -6,7 +6,7 @@ native shell (CMake + GTK in `linux/`) and a few platform guards are specific.
 ## Prerequisites
 
 ```bash
-sudo apt install clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libsecret-1-dev
+sudo apt install clang lld cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libsecret-1-dev
 ```
 
 Use your distro's matching `libstdc++-*-dev` if it isn't GCC 12.

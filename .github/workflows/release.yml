@@ -3,11 +3,14 @@ name: Release
 # Cut a release by pushing a tag:
 #   git tag v0.1.0 && git push --tags
 # Builds signed Android APKs + a Linux x64 bundle and attaches them to a
-# GitHub release with auto-generated notes.
+# GitHub release, with notes from the changelog.
+#
+# Run it by hand (gh workflow run release.yml) to rehearse: same builds, no release.
 
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -73,7 +76,7 @@ jobs:
       - name: Install Linux build deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config \
+          sudo apt-get install -y clang lld cmake ninja-build pkg-config \
             libgtk-3-dev libsecret-1-dev libjsoncpp-dev liblzma-dev
       - name: Write .env
         run: |
@@ -91,6 +94,7 @@ jobs:
           path: ledor-linux-*.tar.gz
 
   release:
+    if: startsWith(github.ref, 'refs/tags/')
     needs: [android, linux]
     runs-on: ubuntu-latest
     steps:

@@ -66,7 +66,7 @@ An open-source RSVP reader for EPUB and web articles, built with Flutter and run
 
 - Flutter (stable channel) with Dart SDK `^3.10.1` (see `pubspec.yaml`)
 - Android Studio / Xcode for device builds
-- On Linux, `lld` must be installed to run tests (`sudo apt install lld`)
+- On Linux, `lld` must be installed to build the app and run the tests (`sudo apt install lld`)
 
 ### Install & run
 

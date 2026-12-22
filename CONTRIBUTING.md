@@ -8,7 +8,7 @@ Thanks for your interest in contributing. This document explains how to set up t
 
 - Flutter (stable channel) with Dart SDK `^3.10.1` (see `pubspec.yaml`)
 - Android Studio and/or Xcode if building for a physical device
-- On Linux, install `lld` to run the test suite: `sudo apt install lld`
+- On Linux, install `lld` to build the app and run the test suite: `sudo apt install lld`
 
 ### First-time setup
 
