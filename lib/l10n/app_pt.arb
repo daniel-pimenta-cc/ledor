@@ -299,6 +299,7 @@
   "ttsEnginePickerSubtitle": "Engines diferentes oferecem vozes e qualidades distintas",
   "ttsEnginePickerEmpty": "Nenhuma engine alternativa instalada",
   "ttsEnginePickerSystemDefault": "Padrão do sistema",
+  "ttsEnginePickerAutomatic": "Automática (voz do Ledor em inglês)",
   "ttsVoicePickerSearchHint": "Buscar vozes, idiomas, regiões...",
   "ttsVoicePickerScopeCurrent": "Idioma atual",
   "ttsVoicePickerScopeAll": "Todos os idiomas",

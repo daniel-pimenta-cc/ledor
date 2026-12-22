@@ -31,7 +31,7 @@ void main() {
       final s = extractSentenceFrom(chapters, 0)!;
       expect(s.startGlobalIndex, 0);
       expect(s.endGlobalIndexExcl, 4);
-      expect(s.spokenText, 'Hello world. Second para.');
+      expect(s.spokenText, 'Hello world.\nSecond para.');
       expect(s.tokenGlobalIndices, [0, 1, 2, 3]);
     });
 
@@ -114,8 +114,37 @@ void main() {
         ]),
       ];
       final s = extractSentenceFrom(chapters, 0)!;
-      expect(s.spokenText, 'A. B! C? D…');
+      expect(s.spokenText, 'A.\nB!\nC?\nD…');
       expect(s.endGlobalIndexExcl, 4);
+    });
+
+    test('a paragraph that opens in lowercase continues the line above', () {
+      final chapters = [
+        Chapter(title: 'c0', tokens: [
+          _tok('the', global: 0, paragraph: 0, isParagraphStart: true),
+          _tok('old', global: 1, paragraph: 0),
+          _tok('house', global: 2, paragraph: 1, isParagraphStart: true),
+        ]),
+      ];
+      expect(extractSentenceFrom(chapters, 0)!.spokenText, 'the old house');
+    });
+
+    test('rejoins the hyphenated words the tokenizer split', () {
+      final s = extractSentenceFrom([
+        _ch(0, ['a', 'well-', 'known', 'pre-', 'and', 'post-', 'war', 'tale']),
+      ], 0)!;
+      expect(s.spokenText, 'a well-known pre- and post-war tale');
+      expect(s.tokenCharOffsets, [0, 2, 7, 13, 18, 22, 27, 31]);
+    });
+
+    test('the size cap falls back to the last whole sentence', () {
+      final chapters = [
+        _ch(0, ['One', 'two.', 'Three', 'four', 'five.']),
+      ];
+      final s = extractSentenceFrom(chapters, 0, maxTokens: 4)!;
+      expect(s.spokenText, 'One two.');
+      expect(s.tokenGlobalIndices, [0, 1]);
+      expect(s.endGlobalIndexExcl, 2);
     });
   });
 

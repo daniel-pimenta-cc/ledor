@@ -1238,6 +1238,12 @@ abstract class AppLocalizations {
   /// **'System default'**
   String get ttsEnginePickerSystemDefault;
 
+  /// No description provided for @ttsEnginePickerAutomatic.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic (Ledor voice for English)'**
+  String get ttsEnginePickerAutomatic;
+
   /// No description provided for @ttsVoicePickerSearchHint.
   ///
   /// In en, this message translates to:

@@ -342,6 +342,7 @@
   "ttsEnginePickerSubtitle": "Different engines produce different voices and sound quality",
   "ttsEnginePickerEmpty": "No alternative engines installed",
   "ttsEnginePickerSystemDefault": "System default",
+  "ttsEnginePickerAutomatic": "Automatic (Ledor voice for English)",
   "ttsVoicePickerSearchHint": "Search voices, languages, regions...",
   "ttsVoicePickerScopeCurrent": "Current language",
   "ttsVoicePickerScopeAll": "All languages",

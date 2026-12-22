@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../../../core/utils/platform_capabilities.dart';
+import '../../../../../../core/utils/voice_label_formatter.dart';
 import '../../../../../../l10n/generated/app_localizations.dart';
 import '../../../../data/services/tts_backend.dart';
 import '../../../../domain/entities/display_settings.dart';
+import '../../../providers/tts_backend_provider.dart';
 import '../../../providers/tts_voices_provider.dart';
 import '../../tts_engine_picker_sheet.dart';
 import '../../tts_voice_picker_sheet.dart';
@@ -47,9 +50,13 @@ class AudioSection extends ConsumerWidget {
         ? _engineLabel(
             engines: engines,
             currentId: settings.ttsEngineId,
-            systemDefault: l10n.ttsEnginePickerSystemDefault,
+            systemDefault: PlatformCapabilities.supportsEmbeddedVoice
+                ? l10n.ttsEnginePickerAutomatic
+                : l10n.ttsEnginePickerSystemDefault,
           )
         : '';
+
+    final voiceName = effectiveVoiceName(settings);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -87,7 +94,9 @@ class AudioSection extends ConsumerWidget {
           subtitle: l10n.settingsTtsVoiceDesc,
           labelColor: settings.wordColor,
           orpColor: settings.orpColor,
-          currentVoiceName: settings.ttsVoiceName,
+          currentVoiceName: voiceName == null
+              ? null
+              : voiceDisplayName(voiceName),
           currentLocale: settings.ttsLanguage,
           fallbackLabelFor: l10n.ttsVoiceFallbackLabel,
           onTap: () {
@@ -99,21 +108,27 @@ class AudioSection extends ConsumerWidget {
             );
           },
         ),
-        const SizedBox(height: 12),
 
-        MultiplierSliderRow(
-          label: l10n.settingsTtsPitch,
-          subtitle: l10n.settingsTtsPitchDesc,
-          labelColor: settings.wordColor,
-          orpColor: settings.orpColor,
-          value: settings.ttsPitch,
-          min: 0.5,
-          max: 2.0,
-          divisions: 15,
-          labelFor: (v) => '${formatMultiplier(v)}x',
-          onChanged: (v) => updateDisplaySetting(
-              ref, bookId, (s) => s.copyWith(ttsPitch: v)),
-        ),
+        // The bundled voices have a fixed pitch.
+        if (!usesEmbeddedVoice(settings)) ...[
+          const SizedBox(height: 12),
+          MultiplierSliderRow(
+            label: l10n.settingsTtsPitch,
+            subtitle: l10n.settingsTtsPitchDesc,
+            labelColor: settings.wordColor,
+            orpColor: settings.orpColor,
+            value: settings.ttsPitch,
+            min: 0.5,
+            max: 2.0,
+            divisions: 15,
+            labelFor: (v) => '${formatMultiplier(v)}x',
+            onChanged: (v) => updateDisplaySetting(
+              ref,
+              bookId,
+              (s) => s.copyWith(ttsPitch: v),
+            ),
+          ),
+        ],
       ],
     );
   }

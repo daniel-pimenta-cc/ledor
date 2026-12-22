@@ -24,6 +24,22 @@ Chapter _chapter(String title, List<String> words, int startGlobal) =>
       ],
     );
 
+Chapter _pictures(String title, int startGlobal) => Chapter(
+      title: title,
+      tokens: [
+        WordToken(
+          text: '',
+          orpIndex: 0,
+          timingMultiplier: 1.0,
+          globalIndex: startGlobal,
+          chapterIndex: 0,
+          paragraphIndex: 0,
+          isImage: true,
+          imageRelativePath: 'picture.png',
+        ),
+      ],
+    );
+
 class _RecorderBackend implements TtsBackend {
   final List<String> speakTexts = [];
   final List<TtsQueueMode> speakModes = [];
@@ -208,6 +224,59 @@ void main() {
       await _pump();
       expect(finished, isFalse);
     });
+  });
+
+  group('TtsPlayer images', () {
+    test('chapters of pictures are skipped, however many', () async {
+      final backend = _RecorderBackend();
+      final player = TtsPlayer(backend);
+      final positions = <int>[];
+      player.onWordAdvance = (index, _) => positions.add(index);
+      player.setContent([
+        _chapter('one', ['alpha'], 0),
+        for (var i = 1; i <= 5000; i++) _pictures('p$i', i),
+        _chapter('last', ['omega'], 5001),
+      ], 5002);
+
+      await player.play(fromGlobalIndex: 0);
+      expect(backend.speakTexts, ['alpha', 'omega']);
+      expect(positions, isEmpty, reason: 'alpha is still being spoken');
+
+      backend.emitCompletion();
+      backend.emitProgress(0, 5, 'omega');
+      expect(positions.last, 5001);
+    });
+
+    test('a book that ends in a picture still finishes', () async {
+      final backend = _RecorderBackend();
+      final player = TtsPlayer(backend);
+      var finished = 0;
+      player.onBookFinished = () => finished++;
+      player.setContent([_chapter('one', ['alpha'], 0), _pictures('p', 1)], 2);
+
+      await player.play(fromGlobalIndex: 0);
+      expect(finished, 0);
+      backend.emitCompletion();
+      expect(finished, 1);
+    });
+  });
+
+  testWidgets('a new rate restarts from the current word, once',
+      (tester) async {
+    final backend = _RecorderBackend();
+    final player = TtsPlayer(backend);
+    player.setContent([
+      _chapter('one', ['alpha', 'beta', 'gamma'], 0),
+    ], 3);
+    await player.play(fromGlobalIndex: 0);
+    backend.emitProgress(6, 10, 'beta');
+
+    await player.setRate(1.25);
+    await player.setRate(1.5);
+    await tester.pump(const Duration(seconds: 1));
+    expect(backend.speakTexts, ['alpha beta gamma', 'beta gamma']);
+    expect(backend.setRateCount, 2);
+    await player.dispose();
   });
 
   group('TtsPlayer pause clears heartbeat', () {

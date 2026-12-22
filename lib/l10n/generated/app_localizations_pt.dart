@@ -701,6 +701,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get ttsEnginePickerSystemDefault => 'Padrão do sistema';
 
   @override
+  String get ttsEnginePickerAutomatic => 'Automática (voz do Ledor em inglês)';
+
+  @override
   String get ttsVoicePickerSearchHint => 'Buscar vozes, idiomas, regiões...';
 
   @override

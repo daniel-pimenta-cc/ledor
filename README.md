@@ -33,7 +33,8 @@ An open-source RSVP reader for EPUB and web articles, built with Flutter and run
   - `tts` — text-to-speech narration with word-synced highlighting; on Android/iOS it keeps playing in the background with lockscreen media controls
   - The last mode used is remembered per book
 - **Pause into the full text** — pausing RSVP or TTS drops you into a scrollable full-text view with the current word highlighted; tap any word to seek and continue from there
-- **TTS that feels like an audiobook player** — system voices with human-friendly names ("English (UK) · Female 1" instead of `en-gb-x-fis-network`), engine and voice pickers, and playback speed from 0.5× to 3× independent of the RSVP WPM. On Linux it speaks through `speech-dispatcher` (e.g. Piper voices)
+- **A natural English voice built in** — the same one on Android and Linux, offline, with nothing to install; the highlight follows the audio word by word
+- **TTS that feels like an audiobook player** — ten built-in voices, plus the system's with human-friendly names ("English (UK) · Female 1" instead of `en-gb-x-fis-network`), engine and voice pickers, and playback speed from 0.5× to 3× independent of the RSVP WPM. On Linux it speaks through `speech-dispatcher` (e.g. Piper voices)
 - **Two content sources, one pipeline** — import EPUB files or save any web article by URL (or share sheet on Android); both end up as the same tokenized read
 - **Bookmarks** — long-press a word in any mode to bookmark it (in the full-text views, extend the selection to bookmark a whole passage); each keeps a context snippet, is listed per book and library-wide, and syncs across devices
 - **Smart timing** — longer pauses on punctuation, paragraph starts, chapter starts, and long words (pre-computed per word at import, so the hot loop only multiplies), plus adjustable sentence and chapter pauses
@@ -168,7 +169,7 @@ See [docs/architecture.md](docs/architecture.md) and [docs/rsvp-engine.md](docs/
 - **SharedPreferences** for display/theme settings
 - **epub_pro** for EPUB parsing
 - **go_router** for navigation
-- **flutter_tts** + a speech-dispatcher (SSIP socket) backend for TTS, **audio_service** for background playback
+- **KittenTTS 2 Nano** on **ONNX Runtime** + **SoLoud** for the built-in voice, **flutter_tts** + a speech-dispatcher (SSIP socket) backend for system voices, **audio_service** for background playback
 - **google_sign_in** / **googleapis** (+ loopback OAuth on desktop) for Drive sync
 - **fl_chart** for the stats dashboards, **share_plus** for PNG export
 - **google_fonts** + **flex_color_picker** for theming
@@ -176,6 +177,7 @@ See [docs/architecture.md](docs/architecture.md) and [docs/rsvp-engine.md](docs/
 ## Credits
 
 - RSVP and ORP concepts are based on established speed-reading research (e.g. Spritz-style presentation). This project implements them with its own ORP lookup table, tokenizer, and timing heuristics tuned for Portuguese and English.
+- The built-in voice is [KittenTTS 2 Nano](https://github.com/KittenML/KittenTTS) by KittenML; its text front end is a Dart port built on [misaki](https://github.com/hexgrad/misaki), spaCy and CMUdict. Licences in [assets/voice/NOTICE.txt](assets/voice/NOTICE.txt).
 - Open-source libraries listed in [pubspec.yaml](pubspec.yaml).
 
 ## Contributing

@@ -691,6 +691,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ttsEnginePickerSystemDefault => 'System default';
 
   @override
+  String get ttsEnginePickerAutomatic => 'Automatic (Ledor voice for English)';
+
+  @override
   String get ttsVoicePickerSearchHint => 'Search voices, languages, regions...';
 
   @override

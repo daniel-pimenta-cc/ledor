@@ -8,6 +8,31 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 Release notes on GitHub are taken verbatim from the section matching the tag,
 so each version heading below must stay in the `## [x.y.z]` shape.
 
+## [Unreleased]
+
+### Added
+
+- A natural English voice built into the app, the same on Android and Linux:
+  ten speakers, offline, nothing to install. It is the default for English;
+  system voices are still there for every other language.
+- Narration pauses for calls and when headphones are unplugged, and other
+  players pause for it.
+
+### Changed
+
+- Changing the speed or the voice while listening takes effect right away, from
+  the current word.
+- iOS builds now require iOS 16.
+
+### Fixed
+
+- Books with chapters made only of images could crash the narration, and books
+  that end in an image never counted as finished.
+- Hyphenated words were read in two pieces, headings ran into the text below,
+  and long chapters were cut in the middle of a sentence.
+- On Linux, the highlight for speech-dispatcher voices followed the words of the
+  next chunk instead of the one being spoken. It is still an estimate.
+
 ## [0.3.1]
 
 ### Added

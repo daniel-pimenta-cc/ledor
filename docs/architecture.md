@@ -79,7 +79,8 @@ Core feature. Widgets organised into focused files:
 - `RsvpEngineNotifier` — Ticker-based. Play/pause/seek/speed/ramp-up plus `ReaderMode`. Saves progress on pause and on mode changes; restores the per-book mode (`reading_progress.readerMode`) on load.
 
 **TTS** (`data/services/`, details in [tts-mode.md](tts-mode.md)):
-- `TtsBackend` with two implementations: `FlutterTtsBackend` (Android/iOS/macOS/Windows) and `SpeechdSocketBackend` (Linux, SSIP socket to speech-dispatcher), picked by `ttsBackendProvider`.
+- `EmbeddedTtsBackend` — the bundled English voice (Android, Linux), chosen over the system backend by `RoutingTtsBackend`.
+- `TtsBackend` for system voices has two implementations: `FlutterTtsBackend` (Android/iOS/macOS/Windows) and `SpeechdSocketBackend` (Linux, SSIP socket to speech-dispatcher), picked by `ttsBackendProvider`.
 - `TtsPlayer` — sentence queue with a 2-segment lookahead; reports word progress back to the engine.
 - `TtsAudioHandler` — `audio_service` handler for background playback and lockscreen controls (not on Linux).
 

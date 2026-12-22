@@ -97,19 +97,19 @@ void main() {
     );
   }
 
-  testWidgets('renders System default plus reported engines', (tester) async {
+  testWidgets('renders the automatic choice plus reported engines', (tester) async {
     await pumpSheet(tester);
 
     expect(find.text('Choose an engine'), findsOneWidget);
-    expect(find.text('System default'), findsOneWidget);
+    expect(find.text('Automatic (Ledor voice for English)'), findsOneWidget);
     expect(find.text('Speech Services by Google'), findsOneWidget);
     expect(find.text('espeak-ng'), findsOneWidget);
 
     // Technical id as subtitle only when it differs from the display name.
     expect(find.text('com.google.android.tts'), findsOneWidget);
 
-    // Default settings have no engine picked -> System default is selected.
-    expect(tileFor(tester, 'System default').selected, isTrue);
+    // Default settings have no engine picked -> Automatic is selected.
+    expect(tileFor(tester, 'Automatic (Ledor voice for English)').selected, isTrue);
     expect(tileFor(tester, 'Speech Services by Google').selected, isFalse);
   });
 
@@ -131,6 +131,6 @@ void main() {
     await pumpSheet(tester, engines: const []);
 
     expect(find.text('No alternative engines installed'), findsOneWidget);
-    expect(find.text('System default'), findsNothing);
+    expect(find.text('Automatic (Ledor voice for English)'), findsNothing);
   });
 }

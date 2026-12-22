@@ -16,6 +16,10 @@ highlight tracks the spoken word so users see what they hear.
         ▼
   TtsBackend (abstract)            ← lib/features/rsvp_reader/data/services/tts_backend.dart
         │
+        ├── RoutingTtsBackend       ← Android / Linux: picks one of the others by voice
+        │
+        ├── EmbeddedTtsBackend      ← Android / Linux: the bundled English voice
+        │
         ├── FlutterTtsBackend       ← Android / iOS / macOS / Windows
         │    (flutter_tts package, setQueueMode(1) for pipelined chunks)
         │
@@ -31,7 +35,55 @@ highlight tracks the spoken word so users see what they hear.
 Backend selection happens in `ttsBackendProvider`
 (`lib/features/rsvp_reader/presentation/providers/tts_backend_provider.dart`):
 Linux → `SpeechdSocketBackend`, everything else → `FlutterTtsBackend`. Web has
-no TTS (`PlatformCapabilities.supportsTts` is false).
+no TTS (`PlatformCapabilities.supportsTts` is false). Where
+`PlatformCapabilities.supportsEmbeddedVoice` is true (Android, Linux) that
+system backend sits behind `RoutingTtsBackend`, next to `EmbeddedTtsBackend`.
+
+## Bundled English voice
+
+Android and Linux ship the same English voice inside the app: KittenTTS 2 Nano
+(10 speakers, ~33 MB of assets, offline, nothing to install). It is the default
+for English; `RoutingTtsBackend.usesEmbeddedVoice` has the rule:
+
+1. a chosen voice decides: `ledor:Eleanor` is bundled, any other name is a
+   system voice;
+2. otherwise, a chosen system engine wins;
+3. otherwise, English is bundled and every other language goes to the system.
+
+The system backend is only started when something needs it, so English narration
+works on Linux without speech-dispatcher.
+
+```
+text ─ splitIntoPieces ─ EnglishPhonemizer ─ encodeSpeech ─ ONNX ─ finishSpeech ─ SoLoud
+       sentences         phonemes            input ids      audio  trim + timing  stream
+       └────────────── SpeechEncoder isolate ────────────┘
+```
+
+Everything lives in `data/services/embedded_voice/`:
+
+- **`EnglishPhonemizer`** is a pure-Dart port of the front end the voice was
+  trained with: `TextNormalizer` (numbers, dates, money, abbreviations) →
+  `PosTagger` (spaCy's tokenizer and `en_core_web_sm` tagger) →
+  `PronunciationLexicon` (misaki) → CMUdict → `WordSpeller` (a tiny BART for
+  words no dictionary has). It must agree with the Python original, not merely
+  sound plausible: `test/fixtures/english_phonemes.json` holds the original's
+  output. On ~5,900 held-out book sentences, 99% came out identical; the rest
+  is int8 rounding in the tagger.
+- **`alignWords`** maps normalised words back to the source ("1912" →
+  "nineteen twelve"), and the model returns the duration of each phoneme, so
+  the highlight follows the real audio instead of an estimate.
+- **`EmbeddedTtsBackend`** synthesises up to 20 s ahead into one gapless
+  stream. While less than 3 s are ready (right after a play, or after a short
+  heading), a sentence's first clause goes out alone to be heard sooner.
+  Pausing drops the stream; the model is unloaded after 5 idle minutes.
+- **Rate**: the model's own speed input reaches ~1.9x (`speedsFor` has the
+  measured curve). Beyond that the stream is time-stretched, keeping the pitch.
+- **Pitch** is fixed, so its slider is hidden.
+
+`tool/build_voice_assets.py` rebuilds `assets/voice/` from the upstream models.
+`flutter_onnxruntime` caches the extracted model by file name: rename
+`kitten_nano.onnx` whenever its content changes. Licences are in
+`assets/voice/NOTICE.txt`.
 
 `TtsPlayer` owns a small queue of pre-extracted `SentenceSegment`s and uses
 `TtsQueueMode.add` so the backend (`flutter_tts.setQueueMode(1)` on
@@ -54,7 +106,8 @@ Key methods:
   the error to `ttsErrorProvider` (the screen shows a snackbar), reverts to
   `scroll` and saves. On success it pushes content + settings, fires
   `player.applySettings()` so previews and the first play use the chosen
-  voice, binds the `TtsAudioHandler` and saves progress. Doesn't play.
+  voice (a voice whose engine is missing shows the snackbar but stays in TTS, so
+  another can be picked), binds the `TtsAudioHandler` and saves progress. Doesn't play.
   `_loadBook` calls it when the book's persisted `readerMode` is `'tts'`.
 - `exitTtsMode()`: pauses the player if playing, flushes the session, returns
   to `scroll`, unbinds the audio handler and saves.
@@ -97,6 +150,10 @@ first play) doesn't re-push unchanged settings. Each field advances only
 mid-way) is completed on the next push. An engine change re-pushes language,
 voice, pitch and rate, since the new engine starts from its own defaults.
 
+A settings change while playing restarts the speech from the current word after
+400 ms (`setSettings`). What is queued was synthesised with the old voice and
+rate and can be over a minute long.
+
 Stall detection: every `onProgress` callback updates `_lastProgressAt`.
 `restartIfStalled()` restarts only when the last heartbeat is older than
 `_stallThreshold` (10 s); a null heartbeat (paused, or not speaking yet) counts
@@ -113,11 +170,14 @@ collects tokens until:
 
 1. the next token starts a new chapter (the chapter title belongs to the next
    segment, so the pause lands at the seam), or
-2. `kSentenceMaxTokens` (200) tokens are collected.
+2. `kSentenceMaxTokens` (200) tokens are collected; the chunk then ends at its
+   last complete sentence.
 
-Sentence terminators and paragraph breaks are deliberately ignored: the synth
-handles prosody between sentences, and splitting there would bring back the
-per-`speak()` latency. The cap keeps `stop()` fast and stays far below the
+Other sentence and paragraph ends don't stop it: the synth handles prosody
+between sentences, and splitting there would bring back the per-`speak()`
+latency. Paragraphs are joined by a line break, unless the next one opens in
+lowercase (PDF conversions have one paragraph per line). Words the tokenizer
+split at a hyphen are rejoined. The cap keeps `stop()` fast and stays far below the
 platform limits (Android: 4000 chars).
 
 Image tokens are part of the range (`endGlobalIndexExcl` includes them) but
@@ -193,9 +253,9 @@ measured) × rate, with longer dwell after punctuation. After each utterance of
 | Mode switcher | `ReaderModeFab` | Floating pill at the bottom-left that expands into RSVP / E-reader / TTS. Hidden during playback and while the user scrolls down. `ReaderMode.scroll` is shown as "RSVP" (it's paused RSVP). |
 | Mode area in TTS | `ContextScrollView(showHighlight: true)` | Same surface as `ReaderMode.scroll`; player progress drives the highlight. |
 | Transport row | `RsvpControls` → `ControlsTransportRow(speedControl:)` | `RsvpControls` feeds `WpmCapsule` a WPM or TTS-rate label based on `state.mode`. |
-| Settings | `AudioSection` (`widgets/settings/sections/audio_section.dart`) | Engine row (full-screen settings only, and only with ≥2 engines), voice row and pitch slider. Rate lives in the transport row. |
+| Settings | `AudioSection` (`widgets/settings/sections/audio_section.dart`) | Engine row (full-screen settings only, and only with ≥2 engines), voice row and pitch slider (system voices only). Rate lives in the transport row. |
 | Voice picker | `TtsVoicePickerSheet` | Friendly labels via `enrichVoices`, scope toggle (current language / all), substring search; the play icon previews `ttsVoicePreviewSample` without committing. |
-| Engine picker | `TtsEnginePickerSheet` | Engines + "System default". Selecting writes `ttsEngineId` and clears `ttsVoiceName`. |
+| Engine picker | `TtsEnginePickerSheet` | Engines + "System default" ("Automatic" where the bundled voice exists). Selecting writes `ttsEngineId` and clears `ttsVoiceName`. |
 
 ## Persistence and sync
 
@@ -258,6 +318,10 @@ synth when the app is backgrounded. Notification + lockscreen controls
 On Linux there is no audio handler: TTS works, but without media controls or
 a lockscreen notification.
 
+`TtsAudioFocus` (mobile only, through `audio_session`) takes the audio focus
+while narrating and pauses on calls, on other players and when headphones are
+unplugged.
+
 ## TTS engine picker
 
 `TtsBackend.getEngines()` lists the alternative engines; `setEngine(id)`
@@ -296,6 +360,8 @@ new engine's default after a switch.
 
 ## Limitations
 
+- **The bundled voice speaks English only**, whatever the book's language: the
+  app doesn't know it. For other languages pick a system voice.
 - **No sentence-level skip**: the 10-word skip buttons are the only fast-skip.
 - **Pause is a stop** on every backend (`player.pause()` → `backend.stop()`,
   `CANCEL ALL` on SSIP). Resume re-extracts a chunk starting at the current
@@ -303,7 +369,7 @@ new engine's default after a switch.
 - **Multi-byte text** (CJK, emoji): `_onProgress` assumes backend `charOffset`s
   are Dart string (UTF-16) indices into `spokenText`. Not verified across
   platforms; normalise there if highlights drift.
-- **Linux highlights are timer-estimated.** True accuracy would need
+- **speech-dispatcher highlights are timer-estimated.** True accuracy would need
   `<mark name="wN"/>` between tokens plus handling `703 INDEX_MARK` (currently
   ignored), which most output modules don't implement.
 - **Word-level highlight is effectively Google-TTS-only on Android.** It needs

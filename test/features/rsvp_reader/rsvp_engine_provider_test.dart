@@ -1162,6 +1162,21 @@ void main() {
         expect(tts.language, 'en-US');
       });
 
+      test('a voice whose engine is missing is reported, staying in tts',
+          () async {
+        final tts = _StubTtsBackend()
+          ..setVoiceError = const TtsUnavailableException('no engine');
+        final mocks = _wireMocks(chapterRows: _twoChapterRows());
+        final container = _ttsContainer(mocks, tts);
+        final engine = await _bootEngine(container, _FakeTickerProvider());
+
+        await engine.enterTtsMode();
+        await _pumpMicrotasks();
+
+        expect(container.read(ttsErrorProvider), contains('no engine'));
+        expect(engine.state.mode, ReaderMode.tts);
+      });
+
       test('enterTtsMode while playing flushes the existing session',
           () async {
         final tts = _StubTtsBackend();
@@ -1478,6 +1493,7 @@ class _StubTtsBackend implements TtsBackend {
   double? rate;
   double? pitch;
   String? engineId;
+  Object? setVoiceError;
 
   TtsProgressHandler? _onProgress;
   VoidCallback? _onCompletion;
@@ -1506,6 +1522,7 @@ class _StubTtsBackend implements TtsBackend {
 
   @override
   Future<void> setVoice(TtsVoice? v) async {
+    if (setVoiceError case final error?) throw error;
     voice = v;
   }
 

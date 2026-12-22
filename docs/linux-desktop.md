@@ -11,8 +11,10 @@ sudo apt install clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev lib
 
 Use your distro's matching `libstdc++-*-dev` if it isn't GCC 12.
 `libsecret-1-dev` is required by `flutter_secure_storage_linux`, which stores
-the Google Drive refresh token. TTS needs `speech-dispatcher` at runtime (see
-[tts-mode.md](tts-mode.md#linux-backend-speechdsocketbackend)).
+the Google Drive refresh token. The bundled English voice needs nothing else;
+system voices need `speech-dispatcher` at runtime (see
+[tts-mode.md](tts-mode.md#linux-backend-speechdsocketbackend)). The first build
+downloads ONNX Runtime (checksum pinned).
 
 `.env` is a declared asset in `pubspec.yaml`, so it must exist or the build
 fails. Without Drive credentials an empty one is enough (`touch .env`, as CI
@@ -138,8 +140,8 @@ hidden. Release builds write `.env` from CI secrets
 - **System share sheet**: `receive_sharing_intent` has no Linux binding and no
   URL/MIME handler is registered. To import an article, use the "Import URL"
   dialog or drag the URL onto the window.
-- **TTS**: no background audio (`supportsBackgroundAudio` is false); word
-  highlights are timer-estimated. See [tts-mode.md](tts-mode.md).
+- **TTS**: no background audio (`supportsBackgroundAudio` is false); with
+  speech-dispatcher voices, word highlights are timer-estimated. See [tts-mode.md](tts-mode.md).
 - **Packaging**: no AppImage/Flatpak/Snap; the build produces the raw bundle.
   Releases publish it as `ledor-linux-x64-vX.Y.Z.tar.gz` via
   `.github/workflows/release.yml` (triggered by a `v*` tag). CMake installs

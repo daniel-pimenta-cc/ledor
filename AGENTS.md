@@ -23,7 +23,7 @@ Releases: bump `version:` in pubspec (with `+buildNumber`), then push a `vX.Y.Z`
 
 Feature-based Clean Architecture with Riverpod. See [docs/architecture.md](docs/architecture.md).
 
-**Stack:** Flutter 3.x · Riverpod 2 (`StateNotifier`, no codegen) · Drift/SQLite · SharedPreferences · epub_pro · go_router · http · receive_sharing_intent (mobile) · google_sign_in (mobile) + googleapis_auth loopback (desktop) + googleapis (Drive v3) · flutter_secure_storage + url_launcher (desktop OAuth) · flutter_dotenv · google_fonts (Lora + Inter) · fl_chart · share_plus · desktop_drop (Linux) · scrollable_positioned_list · flutter_tts + `SpeechdSocketBackend` (Linux SSIP) · audio_service. Tests: flutter_test + mocktail + archive.
+**Stack:** Flutter 3.x · Riverpod 2 (`StateNotifier`, no codegen) · Drift/SQLite · SharedPreferences · epub_pro · go_router · http · receive_sharing_intent (mobile) · google_sign_in (mobile) + googleapis_auth loopback (desktop) + googleapis (Drive v3) · flutter_secure_storage + url_launcher (desktop OAuth) · flutter_dotenv · google_fonts (Lora + Inter) · fl_chart · share_plus · desktop_drop (Linux) · scrollable_positioned_list · flutter_tts + `SpeechdSocketBackend` (Linux SSIP) · audio_service + audio_session · flutter_onnxruntime + flutter_soloud (bundled voice). Tests: flutter_test + mocktail + archive.
 
 ## Folder layout
 
@@ -52,7 +52,9 @@ lib/
     library_sync/    Google Drive sync (auth/, gateways/, services/, providers/)
     rsvp_reader/
       data/services/ tts_backend, flutter_tts_backend, speechd_socket_backend,
-                     tts_player, tts_audio_handler
+                     tts_player, tts_audio_handler, tts_audio_focus,
+                     routing_tts_backend, embedded_tts_backend,
+                     embedded_voice/ (text -> phonemes -> audio)
       domain/        entities: rsvp_state, display_settings, bookmark, sentence_segment;
                      utils: sentence_extractor
       presentation/  screens: rsvp_reader_screen, bookmarks_screen, fullscreen_image_screen
@@ -77,6 +79,7 @@ lib/
   - `ReaderModeFab` is a floating pill at the bottom-left (bottom-right belongs to the lock pill). It hides during play and while the user scrolls down (`UserScrollNotification` in `rsvp_reader_screen`, so engine auto-scroll doesn't count).
   - **Per-book persistence**: `reading_progress.readerMode` (`'rsvp'`/`'ereader'`/`'tts'`, nullable). `scroll` collapses to `'rsvp'`. The helpers are `persistedReaderMode` / `parsePersistedReaderMode` in `rsvp_state.dart`. `_loadBook` restores it: ereader synchronously, tts via async `enterTtsMode()` with `isLoading` kept true until the player is ready. Synced as `SyncLibraryProgress.readerMode`.
 - **TTS pipeline** ([docs/tts-mode.md](docs/tts-mode.md)): `TtsBackend` wraps `flutter_tts` (Android/iOS/macOS/Windows) and `SpeechdSocketBackend` (Linux, SSIP socket; if the socket is missing, `init` runs `speech-dispatcher --spawn` and retries). `ttsBackendProvider` picks the backend. `TtsPlayer` (`data/services/tts_player.dart`) owns the queue: a fixed lookahead of 2 segments via `TtsQueueMode.add`, segments from `extractSentenceFrom`, and callbacks `onWordAdvance`/`onBookFinished`/`onError` back to the engine.
+  - **Bundled English voice** (Android/Linux, `supportsEmbeddedVoice`): `RoutingTtsBackend` sends each voice to `EmbeddedTtsBackend` (names prefixed `ledor:`, and the default for English) or to the system backend. KittenTTS 2 Nano on ONNX Runtime, played by SoLoud, with real word timings. The front end in `data/services/embedded_voice/` is a pure-Dart port that must match the Python original (`test/fixtures/english_phonemes.json`): don't "improve" its rules.
   - Settings are applied field by field (`_applied*`), so a slider re-emitting the same value costs no IPC.
   - `_generation` invalidates late callbacks after pause, seek or dispose. `_isPlaying = true` is set **before** the first await so a same-tick `pause()` works.
   - Stall detection: a `_lastProgressAt` heartbeat. `restartIfStalled()` (called on app resume) restarts after 10s without progress.
@@ -110,6 +113,8 @@ lib/
 - **New TTS exit path in the engine**: any path that cancels in-flight speech must call `_ttsPlayer?.pause()` (bumps the generation, drains the queue, stops the backend). If it came from `isPlaying=true`, it must also call `_flushSession` + `_saveProgress` + `_pushPlaybackState(false)`.
 - **New TTS setting in the player**: the player reads `DisplaySettings` directly. Add an `_applied*` field and handle it in `_applySettingsIfChanged`. Each `await` advances its own `_applied*` only on success, so a partial abort doesn't force a full re-apply.
 - **New TTS backends must queue natively**: `TtsPlayer` assumes a fixed 2-segment lookahead via `TtsQueueMode.add` (flutter_tts `setQueueMode(1)`, the SSIP daemon queue). A backend that cancels the previous utterance on each new one (like the removed `spd-say` CLI backend) causes overlapping audio or stop loops. Don't add one without making the lookahead configurable.
+- **`assets/voice/` is generated** by `tool/build_voice_assets.py`. Rename `kitten_nano.onnx` when its content changes: the ONNX plugin caches the extracted model by file name.
+- **Android release builds strip what native code looks up by name.** ONNX Runtime classes are kept in `android/app/proguard-rules.pro`, the media notification icons in `res/raw/keep.xml`. Debug builds don't show the breakage: try TTS, screen off included, on a release APK after upgrading Gradle or a plugin.
 - **flutter_tts rate scale: 0.5 = normal speed** (Android doubles it internally; iOS maps 0.5 to the AVSpeech default). `FlutterTtsBackend.setRate` converts the audiobook scale with `flutterTtsRate()` (÷2, clamp [0.1, 1.5]). Passing `ttsRate` raw makes Android speak at 2x.
 - **Every `FlutterTtsBackend` op goes through the `_enqueue` queue**: a concurrent `setEngine` corrupts the plugin (single Result slot; `onInit` clobbers language and voice). New backend methods must be enqueued too, and calls inside an enqueued op use `_tts.*` directly, never the public method, which would deadlock the queue.
 - **Engine TTS callbacks** (`_onPlayerWordAdvance` / `_onPlayerBookFinished` / `_onPlayerError`) ALWAYS start with `if (!mounted) return`. Late callbacks after the notifier's autoDispose would make `ref.read` throw.
@@ -126,7 +131,7 @@ lib/
 - **Comparing `source`**: use the `BookSource` constants (`lib/database/tables/book_source.dart`), never `'epub'`/`'article'` literals.
 - **URLs**: use `UrlUtils.extractHttpUrl` / `UrlUtils.parseWithHttpsFallback` (`lib/core/utils/url_utils.dart`).
 - **Fonts**: use `mapFontFamily()` (`lib/core/utils/font_mapper.dart`). In widgets, use `GoogleFonts.*`: the strings `'Inter'`/`'Lora'` are not registered asset families.
-- **Platform checks**: use `PlatformCapabilities` (`lib/core/utils/platform_capabilities.dart`: `supportsShareIntent`, `supportsDriveSync`, `supportsTts`, `supportsBackgroundAudio`, `isDesktop`, `isMobile`, `isLinux`) instead of scattering `Platform.isX`. Linux has drag-drop (`DesktopDropHandler`) and reader keyboard shortcuts. See [docs/linux-desktop.md](docs/linux-desktop.md).
+- **Platform checks**: use `PlatformCapabilities` (`lib/core/utils/platform_capabilities.dart`: `supportsShareIntent`, `supportsDriveSync`, `supportsTts`, `supportsEmbeddedVoice`, `supportsBackgroundAudio`, `isDesktop`, `isMobile`, `isLinux`) instead of scattering `Platform.isX`. Linux has drag-drop (`DesktopDropHandler`) and reader keyboard shortcuts. See [docs/linux-desktop.md](docs/linux-desktop.md).
 - **Drive sync** ([docs/library-sync.md](docs/library-sync.md)): `DriveSyncFolderGateway` implements `SyncFolderGateway` with the `drive.file` scope (it only sees files the app created), in a "Ledor" root folder whose id is cached in `SyncConfig.driveFolderId`.
   - Auth sits behind `DriveAuthBackend` (`library_sync/data/auth/`): `GoogleSignInDriveAuthBackend` on mobile and `DesktopOAuthDriveAuthBackend` on desktop.
   - The desktop backend uses its own loopback server with `access_type=offline&prompt=consent`, redirects to https://ledor.app/auth/ after consent, exchanges the code via `obtainAccessCredentialsViaCodeExchange`, and stores the refresh token in `flutter_secure_storage`.

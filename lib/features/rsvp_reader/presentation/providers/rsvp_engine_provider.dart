@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/di/providers.dart';
+import '../../../../core/utils/platform_capabilities.dart';
 import '../../../../core/utils/orp_calculator.dart';
 import '../../../../core/utils/sentence_boundary.dart';
 import '../../../../core/utils/token_codec.dart';
@@ -18,6 +19,7 @@ import '../../../../database/daos/cached_tokens_dao.dart';
 import '../../../epub_import/domain/entities/chapter.dart';
 import '../../../epub_import/domain/entities/word_token.dart';
 import '../../../library_sync/presentation/providers/library_sync_provider.dart';
+import '../../data/services/tts_audio_focus.dart';
 import '../../data/services/tts_audio_handler.dart';
 import '../../data/services/tts_player.dart';
 import '../../domain/entities/display_settings.dart';
@@ -70,6 +72,13 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
   /// `ProviderContainer` itself may already be tearing down and a read
   /// would throw.
   TtsAudioHandler? _audioHandler;
+
+  /// Null on desktop, where narrating doesn't silence other apps.
+  late final TtsAudioFocus? _audioFocus = PlatformCapabilities.isMobile
+      ? TtsAudioFocus(onInterrupted: () {
+          if (mounted && state.mode == ReaderMode.tts) pause();
+        })
+      : null;
 
   /// Book title cached during _loadBook for the media notification. Falls
   /// back to the book id if the lookup fails or the title is empty.
@@ -387,6 +396,7 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     if (state.isPlaying) {
       if (state.mode == ReaderMode.tts) {
         unawaited(_ttsPlayer?.pause());
+        _pushPlaybackState(false);
       } else {
         _ticker?.stop();
       }
@@ -454,8 +464,11 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     _pushSettingsToPlayer();
     // Push settings to the backend right away so previews + the first play
     // start with the user's chosen voice / rate / language without waiting
-    // for the speak() call to apply them.
-    unawaited(player.applySettings());
+    // for the speak() call to apply them. The chosen voice may need a system
+    // engine this machine lacks: say so, but stay, to let the user pick another.
+    unawaited(player
+        .applySettings()
+        .catchError((Object e) => _onPlayerError(e.toString())));
     unawaited(_bindAudioHandler());
     // Save the mode (skipped when called from _loadBook auto-restore — the
     // _lastSavedReaderMode there already equals 'tts').
@@ -469,6 +482,7 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     if (state.isPlaying) {
       unawaited(_ttsPlayer?.pause());
       _flushSession();
+      _pushPlaybackState(false);
     }
     state = state.copyWith(isPlaying: false, mode: ReaderMode.scroll);
     _unbindAudioHandler();
@@ -693,11 +707,13 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     _audioHandler = null;
   }
 
-  /// Pushes [playing] to the audio handler if one is currently bound.
+  /// Pushes [playing] to the audio handler if one is currently bound, and
+  /// takes or returns the audio focus.
   /// Reads through the cached handler reference so it's safe to call
   /// from any path, including dispose-adjacent.
   void _pushPlaybackState(bool playing) {
     _audioHandler?.updatePlaybackState(playing: playing);
+    unawaited(playing ? _audioFocus?.acquire() : _audioFocus?.release());
   }
 
   // ---------- Private helpers ----------
@@ -860,6 +876,7 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     final player = _ttsPlayer;
     if (player != null) {
       unawaited(player.dispose());
+      _audioFocus?.dispose();
     }
     _unbindAudioHandler();
     _flushSession();
