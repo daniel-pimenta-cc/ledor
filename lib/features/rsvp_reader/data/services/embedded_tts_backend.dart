@@ -33,8 +33,9 @@ class EmbeddedTtsBackend implements TtsBackend {
       TtsVoice(name: '$voicePrefix$name', locale: 'en-US', gender: gender),
   ]);
 
-  /// Enough to ride out a slow stretch without wasting much on a seek.
-  static const _maxSecondsAhead = 20.0;
+  /// Enough to ride out a slow stretch, such as a phone saving power in a
+  /// pocket, without wasting much on a seek.
+  static const _maxSecondsAhead = 60.0;
 
   /// Below this, sentences go out a clause at a time: a slow tablet needs
   /// four seconds for a long one, and the playhead would run dry.

@@ -269,6 +269,26 @@ class AppLocalizationsEn extends AppLocalizations {
   String get voiceStarting => 'Preparing the voice';
 
   @override
+  String get previousSentence => 'Previous sentence';
+
+  @override
+  String get nextSentence => 'Next sentence';
+
+  @override
+  String get sleepTimer => 'Sleep timer';
+
+  @override
+  String get sleepTimerOff => 'Off';
+
+  @override
+  String sleepTimerMinutes(int minutes) {
+    return '$minutes min';
+  }
+
+  @override
+  String get sleepTimerEndOfChapter => 'End of chapter';
+
+  @override
   String get tapToResume => 'Tap to resume';
 
   @override

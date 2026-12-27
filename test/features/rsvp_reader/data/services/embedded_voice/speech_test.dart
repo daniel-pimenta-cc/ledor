@@ -22,6 +22,23 @@ void main() {
       );
     });
 
+    test('does not cut at what comes with a number, nor at "U.S."', () {
+      for (final text in [
+        'The philosopher Plato of Athens (c. 428–348 BC) wrote dialogues.',
+        'It was published in Annalen der Physik no. 39 the same year.',
+        'The hostage crisis started at the U.S. Embassy in Tehran.',
+      ]) {
+        expect(_split(text), [text]);
+      }
+    });
+
+    test('a note after the period does not hide the end', () {
+      expect(
+        _split('It lasted until the twentieth century.14 Wealth grew again.'),
+        hasLength(2),
+      );
+    });
+
     test('a quote the sentence continues after is not an end', () {
       expect(
         _split('"Bring the lantern over here!" he shouted from the pier.'),

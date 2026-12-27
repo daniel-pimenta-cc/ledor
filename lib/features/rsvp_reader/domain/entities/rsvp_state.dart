@@ -1,6 +1,7 @@
 import '../../../epub_import/domain/entities/chapter.dart';
 import '../../../epub_import/domain/entities/word_token.dart';
 import 'display_settings.dart';
+import 'sleep_timer.dart';
 
 enum ReaderMode { rsvp, scroll, ereader, tts }
 
@@ -61,6 +62,11 @@ class RsvpState {
   /// per finish — a flag would risk re-firing on replay.
   final int finishTicket;
 
+  final SleepTimer sleepTimer;
+
+  /// When a [sleepTimer] set in minutes goes off. Stale once it is off.
+  final DateTime? sleepAt;
+
   const RsvpState({
     required this.bookId,
     this.chapters = const [],
@@ -76,6 +82,8 @@ class RsvpState {
     this.mode = ReaderMode.scroll,
     this.displaySettings = const DisplaySettings(),
     this.finishTicket = 0,
+    this.sleepTimer = SleepTimer.off,
+    this.sleepAt,
   });
 
   double get progress => totalWords > 0 ? globalWordIndex / totalWords : 0;
@@ -117,6 +125,8 @@ class RsvpState {
     ReaderMode? mode,
     DisplaySettings? displaySettings,
     int? finishTicket,
+    SleepTimer? sleepTimer,
+    DateTime? sleepAt,
   }) {
     return RsvpState(
       bookId: bookId ?? this.bookId,
@@ -133,6 +143,8 @@ class RsvpState {
       mode: mode ?? this.mode,
       displaySettings: displaySettings ?? this.displaySettings,
       finishTicket: finishTicket ?? this.finishTicket,
+      sleepTimer: sleepTimer ?? this.sleepTimer,
+      sleepAt: sleepAt ?? this.sleepAt,
     );
   }
 }

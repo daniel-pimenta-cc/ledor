@@ -70,10 +70,21 @@ Everything but the phonemizer lives in `data/services/embedded_voice/`:
   which source word each phoneme belongs to ("1912" → "nineteen twelve"), and
   the model returns the duration of each phoneme, so the highlight follows the
   real audio instead of an estimate.
-- **`EmbeddedTtsBackend`** synthesises up to 20 s ahead into one gapless
+- **`splitIntoPieces`** cuts at `sentenceEndsBetween`
+  (`core/utils/sentence_boundary.dart`), which tells a sentence end from "Dr.
+  Hale", "the U.S. Army", "(c. 428 BC)" and "the century.14". Moving by sentence
+  uses the same function.
+- **`EmbeddedTtsBackend`** synthesises up to a minute ahead into one gapless
   stream. While less than 3 s are ready (right after a play, or after a short
   heading), a sentence's first clause goes out alone to be heard sooner.
   Pausing drops the stream; the model is unloaded after 5 idle minutes.
+- **On few cores** the model struggles, so its threads don't spin while they
+  wait for each other (`session.intra_op.allow_spinning`). On a Redmi Note 12
+  (Snapdragon 685), a second of speech takes 0.46 s to make on all cores, but
+  1.30 s on the three slow ones Android keeps for background work (1.74 s with
+  spinning). If a phone moves the narration there, it can't keep up for long.
+- SoLoud runs with `lowLatency: false`: its default output has to be fed every
+  few milliseconds.
 - **Rate**: the model's own speed input reaches ~1.9x (`speedsFor` has the
   measured curve). Beyond that the stream is time-stretched, keeping the pitch.
 - **Pitch** is fixed, so its slider is hidden.
@@ -109,9 +120,19 @@ Key methods:
   `_loadBook` calls it when the book's persisted `readerMode` is `'tts'`.
 - `exitTtsMode()`: pauses the player if playing, flushes the session, returns
   to `scroll`, unbinds the audio handler and saves.
-- `play()`: in TTS mode starts a session and asks the player to play from
-  `state.globalWordIndex`. The RSVP "already at the last word" guard is
-  *not* applied; the player's `onBookFinished` handles end-of-book.
+- `play()`: in TTS mode goes back to the start of the sentence, unless the
+  reader picked a word while paused, starts a session and asks the player to
+  play from there. The RSVP "already at the last word" guard is *not* applied;
+  the player's `onBookFinished` handles end-of-book.
+- `skipForward()` / `skipBackward()` without a word count move by sentence in
+  TTS mode (`nextSentenceStart` / `sentenceStart` in `sentence_extractor.dart`).
+  Back starts the current sentence over, or goes to the one before when fewer
+  than `AppConstants.skipBackRestartWords` words of it were read. The transport
+  row, the lockscreen, a headset's next/previous and the arrow keys all use
+  them.
+- `setSleepTimer()`: stops the narration after some minutes, or when the
+  narration (not a seek) crosses into the next chapter. Pausing doesn't hold the
+  clock; leaving TTS mode or finishing the book turns it off.
 - `pause()`: in TTS mode calls `player.pause()`, keeps `mode == tts` (the UI
   stays on the scroll-with-highlight view) and runs the same
   `_flushSession()` + `_saveProgress()` as RSVP.
@@ -292,7 +313,7 @@ recap and book completion pick them up automatically.
 `audio_service` hosts TTS playback in a foreground service on Android and an
 `AVAudioSession` with the playback category on iOS, so the OS doesn't kill the
 synth when the app is backgrounded. Notification + lockscreen controls
-(rewind / play-pause / fastForward) are driven by `TtsAudioHandler`:
+(previous / play-pause / next sentence) are driven by `TtsAudioHandler`:
 
 - `main.dart` calls `AudioService.init(builder: () => TtsAudioHandler(), …)`
   only when `PlatformCapabilities.supportsBackgroundAudio` (not Linux, not
@@ -302,7 +323,7 @@ synth when the app is backgrounded. Notification + lockscreen controls
   init failure).
 - `RsvpEngineNotifier._bindAudioHandler` awaits that future, bails if the user
   already left TTS, then registers a `TtsAudioSource` (play / pause /
-  skipForward / skipBackward, 10 words), calls `setActiveBook` with the book
+  skipForward / skipBackward, by sentence), calls `setActiveBook` with the book
   title/author for the notification, and pushes `updatePlaybackState` on every
   play/pause/error/finish. The handler is cached in `_audioHandler` so unbind
   works during dispose.
@@ -366,10 +387,9 @@ new engine's default after a switch.
 
 - **The bundled voice speaks English only**, whatever the book's language: the
   app doesn't know it. For other languages pick a system voice.
-- **No sentence-level skip**: the 10-word skip buttons are the only fast-skip.
 - **Pause is a stop** on every backend (`player.pause()` → `backend.stop()`,
-  `CANCEL ALL` on SSIP). Resume re-extracts a chunk starting at the current
-  `globalWordIndex`, i.e. mid-sentence from the highlighted word.
+  `CANCEL ALL` on SSIP). Resume re-extracts a chunk from the start of the
+  current sentence.
 - **Multi-byte text** (CJK, emoji): `_onProgress` assumes backend `charOffset`s
   are Dart string (UTF-16) indices into `spokenText`. Not verified across
   platforms; normalise there if highlights drift.

@@ -110,7 +110,7 @@ void main() {
     await backend.dispose();
   });
 
-  testWidgets('stops synthesising 20 seconds ahead of the playhead',
+  testWidgets('stops synthesising a minute ahead of the playhead',
       (tester) async {
     await backend.speak(List.generate(
       20,
@@ -118,11 +118,11 @@ void main() {
     ).join(' '));
     await tester.pump(const Duration(seconds: 1));
     final ahead = output.written;
-    expect(ahead, inInclusiveRange(20, 30));
+    expect(ahead, inInclusiveRange(60, 70));
 
     output.played = 10;
     await tester.pump(const Duration(seconds: 1));
-    expect(output.written, inInclusiveRange(30, 40));
+    expect(output.written, inInclusiveRange(70, 80));
     await backend.dispose();
     await tester.pump(const Duration(seconds: 1));
   });

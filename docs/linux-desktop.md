@@ -57,9 +57,12 @@ Desktop only, bound with `CallbackShortcuts` in
 | `Space` | play/pause |
 | `←` / `→` | back/forward 1 word |
 | `Shift+←` / `Shift+→` | back/forward `AppConstants.skipWordCount` (10) words |
-| `↑` / `↓` | WPM ± `AppConstants.wpmStep` (25); changes WPM even in TTS mode, not the TTS rate |
+| `↑` / `↓` | WPM ± `AppConstants.wpmStep` (25) |
 | `Esc` | pause if playing, then close the reader (back to the library, or close the reader pane in split view) |
 | `Ctrl+B` | split view only: toggle the library panel (`libraryPanelVisibleProvider`) |
+
+In TTS mode, `←` / `→` go to the previous/next sentence and `↑` / `↓` change the
+speech rate by `AppConstants.ttsRateStep` (0.25).
 
 In e-reader mode, the keys that drive playback scroll the text instead (through
 `ReaderPager`):

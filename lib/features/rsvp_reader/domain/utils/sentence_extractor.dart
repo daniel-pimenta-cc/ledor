@@ -2,6 +2,7 @@ import 'package:collection/collection.dart';
 
 import '../../../../core/utils/sentence_boundary.dart';
 import '../../../epub_import/domain/entities/chapter.dart';
+import '../../../epub_import/domain/entities/word_token.dart';
 import '../entities/sentence_segment.dart';
 
 /// Default chunk cap handed to the TTS engine in one go.
@@ -101,7 +102,8 @@ SentenceSegment? extractSentenceFrom(
     globalIdx++;
     wordIdx++;
 
-    if (wordEndsSentence(token.text)) {
+    final next = wordIdx < tokens.length ? tokens[wordIdx].text : '';
+    if (sentenceEndsBetween(token.text, next)) {
       sentenceEnd = (
         globalIdx: globalIdx,
         chars: buffer.length,
@@ -144,6 +146,41 @@ final _continuesLine = RegExp(r'^\p{Ll}', unicode: true);
 
 final _openHyphen = RegExp(r'[\p{L}\p{N}]-$', unicode: true);
 final _conjunction = RegExp(r'^(?:and|or|to|e|ou|y|o|und|oder|et)$');
+
+/// The start of the sentence holding [globalIndex].
+int sentenceStart(List<Chapter> chapters, int globalIndex) {
+  final at = _globalToLocal(chapters, globalIndex);
+  if (at == null) return globalIndex;
+  final tokens = chapters[at.$1].tokens;
+  var i = at.$2;
+  while (!_startsSentence(tokens, i)) {
+    i--;
+  }
+  return globalIndex - (at.$2 - i);
+}
+
+/// The start of the sentence after the one holding [globalIndex], or null in
+/// the last sentence of the book.
+int? nextSentenceStart(List<Chapter> chapters, int globalIndex) {
+  final at = _globalToLocal(chapters, globalIndex);
+  if (at == null) return null;
+  final tokens = chapters[at.$1].tokens;
+  var i = at.$2 + 1;
+  while (i < tokens.length && !_startsSentence(tokens, i)) {
+    i++;
+  }
+  final next = globalIndex + (i - at.$2);
+  return _globalToLocal(chapters, next) == null ? null : next;
+}
+
+bool _startsSentence(List<WordToken> tokens, int i) {
+  if (i == 0) return true;
+  final token = tokens[i], previous = tokens[i - 1];
+  if (token.isImage) return false;
+  return previous.isImage ||
+      (token.isParagraphStart && !_continuesLine.hasMatch(token.text)) ||
+      sentenceEndsBetween(previous.text, token.text);
+}
 
 /// Converts a book-level [globalIndex] into `(chapterIndex, wordIndex)`.
 /// Returns `null` when the index is at or past the end of the book.

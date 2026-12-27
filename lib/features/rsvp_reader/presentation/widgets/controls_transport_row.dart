@@ -15,6 +15,9 @@ class ControlsTransportRow extends StatelessWidget {
   /// or in playback rate (TTS). Either way it's just "the speed control".
   final Widget speedControl;
 
+  /// Opposite to [speedControl]; only narration has one.
+  final Widget? sleepTimer;
+
   final VoidCallback onPlayPause;
   final VoidCallback onSkipBack;
   final VoidCallback onSkipForward;
@@ -23,6 +26,7 @@ class ControlsTransportRow extends StatelessWidget {
     required this.state,
     required this.l10n,
     required this.speedControl,
+    this.sleepTimer,
     required this.onPlayPause,
     required this.onSkipBack,
     required this.onSkipForward,
@@ -34,13 +38,17 @@ class ControlsTransportRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = state.displaySettings;
+    final skipsSentences = state.mode == ReaderMode.tts;
     final transport = Row(
       mainAxisAlignment: MainAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
       children: [
         _SkipButton(
           settings: settings,
-          icon: Icons.replay_10_rounded,
+          icon: skipsSentences
+              ? Icons.skip_previous_rounded
+              : Icons.replay_10_rounded,
+          label: skipsSentences ? l10n.previousSentence : null,
           onTap: onSkipBack,
         ),
         const SizedBox(width: AppSpacing.lg),
@@ -54,7 +62,10 @@ class ControlsTransportRow extends StatelessWidget {
         const SizedBox(width: AppSpacing.lg),
         _SkipButton(
           settings: settings,
-          icon: Icons.forward_10_rounded,
+          icon: skipsSentences
+              ? Icons.skip_next_rounded
+              : Icons.forward_10_rounded,
+          label: skipsSentences ? l10n.nextSentence : null,
           onTap: onSkipForward,
         ),
       ],
@@ -69,6 +80,8 @@ class ControlsTransportRow extends StatelessWidget {
               alignment: Alignment.center,
               children: [
                 transport,
+                if (sleepTimer != null)
+                  Align(alignment: Alignment.centerLeft, child: sleepTimer),
                 Align(alignment: Alignment.centerRight, child: speedControl),
               ],
             ),
@@ -79,7 +92,10 @@ class ControlsTransportRow extends StatelessWidget {
           children: [
             transport,
             const SizedBox(height: AppSpacing.md),
-            speedControl,
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [?sleepTimer, speedControl],
+            ),
           ],
         );
       },
@@ -157,11 +173,13 @@ class _PlayButton extends StatelessWidget {
 class _SkipButton extends StatelessWidget {
   final DisplaySettings settings;
   final IconData icon;
+  final String? label;
   final VoidCallback onTap;
 
   const _SkipButton({
     required this.settings,
     required this.icon,
+    required this.label,
     required this.onTap,
   });
 
@@ -178,6 +196,7 @@ class _SkipButton extends StatelessWidget {
           height: 48,
           child: Icon(
             icon,
+            semanticLabel: label,
             color: settings.wordColor.withAlpha(230),
             size: 26,
           ),

@@ -10,9 +10,8 @@ import 'package:audio_service/audio_service.dart';
 /// itself.
 ///
 /// `skipForward` / `skipBackward` are arg-less — the engine decides how
-/// many words to jump (currently `AppConstants.skipWordCount`). Keeping
-/// the policy in one place avoids the handler having to know what a
-/// "skip" means for this app.
+/// far to jump (a sentence). Keeping the policy in one place avoids the
+/// handler having to know what a "skip" means for this app.
 class TtsAudioSource {
   final VoidCallback play;
   final VoidCallback pause;
@@ -99,15 +98,15 @@ class TtsAudioHandler extends BaseAudioHandler {
     if (!_hasMediaItem) return;
     playbackState.add(PlaybackState(
       controls: [
-        MediaControl.rewind,
+        MediaControl.skipToPrevious,
         playing ? MediaControl.pause : MediaControl.play,
-        MediaControl.fastForward,
+        MediaControl.skipToNext,
       ],
       systemActions: const {
         MediaAction.play,
         MediaAction.pause,
-        MediaAction.rewind,
-        MediaAction.fastForward,
+        MediaAction.skipToPrevious,
+        MediaAction.skipToNext,
       },
       androidCompactActionIndices: const [0, 1, 2],
       processingState: AudioProcessingState.ready,
@@ -136,13 +135,20 @@ class TtsAudioHandler extends BaseAudioHandler {
     await super.stop();
   }
 
+  // Also what the "next" and "previous" gestures of a headset send.
   @override
-  Future<void> fastForward() async {
+  Future<void> skipToNext() async {
     _source?.skipForward();
   }
 
   @override
-  Future<void> rewind() async {
+  Future<void> skipToPrevious() async {
     _source?.skipBackward();
   }
+
+  @override
+  Future<void> fastForward() => skipToNext();
+
+  @override
+  Future<void> rewind() => skipToPrevious();
 }

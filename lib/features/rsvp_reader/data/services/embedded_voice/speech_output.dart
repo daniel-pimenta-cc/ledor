@@ -32,7 +32,14 @@ class SoLoudSpeechOutput implements SpeechOutput {
       // Shared: a second init would restart the engine under the first one's
       // stream (play, pause, play while it is starting).
       await (_starting ??= player
-          .init(sampleRate: 48000, channels: Channels.mono)
+          .init(
+            sampleRate: 48000,
+            channels: Channels.mono,
+            // The default suits games: on Android it must be fed every few
+            // milliseconds, too often for a phone saving power in a pocket
+            // with the model running. This one buffers like a music player.
+            lowLatency: false,
+          )
           .whenComplete(() => _starting = null));
     }
     while (_stream != null) {

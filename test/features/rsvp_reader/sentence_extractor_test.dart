@@ -148,6 +148,53 @@ void main() {
     });
   });
 
+  group('moving by sentence', () {
+    // 0 It 1 was 2 late. 3 "Dr. 4 Hale?" 5 she 6 asked. | 7 Nobody 8 came.
+    final chapters = [
+      Chapter(title: 'c0', tokens: [
+        _tok('It', global: 0, paragraph: 0, isParagraphStart: true),
+        _tok('was', global: 1, paragraph: 0),
+        _tok('late.', global: 2, paragraph: 0),
+        _tok('“Dr.', global: 3, paragraph: 0),
+        _tok('Hale?”', global: 4, paragraph: 0),
+        _tok('she', global: 5, paragraph: 0),
+        _tok('asked.', global: 6, paragraph: 0),
+      ]),
+      _ch(1, ['Nobody', 'came.'], firstIsChapterStart: true),
+    ];
+
+    test('finds the start of the sentence a word is in', () {
+      expect(
+        [for (var i = 0; i < 9; i++) sentenceStart(chapters, i)],
+        [0, 0, 0, 3, 3, 3, 3, 7, 7],
+      );
+    });
+
+    test('finds the next one, across chapters, until the last', () {
+      expect(
+        [for (var i = 0; i < 9; i++) nextSentenceStart(chapters, i)],
+        [3, 3, 3, 7, 7, 7, 7, null, null],
+      );
+    });
+
+    test('headings and pictures separate, broken lines do not', () {
+      final chapters = [
+        Chapter(title: 'c0', tokens: [
+          _tok('Heading', global: 0, paragraph: 0, isParagraphStart: true),
+          _tok('Some', global: 1, paragraph: 1, isParagraphStart: true),
+          _tok('line', global: 2, paragraph: 1),
+          _tok('goes', global: 3, paragraph: 2, isParagraphStart: true),
+          _img(global: 4, paragraph: 2),
+          _tok('After', global: 5, paragraph: 2),
+        ]),
+      ];
+      expect(
+        [for (var i = 0; i < 6; i++) sentenceStart(chapters, i)],
+        [0, 1, 1, 1, 1, 5],
+      );
+    });
+  });
+
   group('charOffsetToTokenIndex', () {
     test('returns -1 when offsets is empty', () {
       expect(charOffsetToTokenIndex(const [], 5), -1);

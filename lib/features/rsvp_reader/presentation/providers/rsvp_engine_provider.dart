@@ -24,6 +24,8 @@ import '../../data/services/tts_audio_handler.dart';
 import '../../data/services/tts_player.dart';
 import '../../domain/entities/display_settings.dart';
 import '../../domain/entities/rsvp_state.dart';
+import '../../domain/entities/sleep_timer.dart';
+import '../../domain/utils/sentence_extractor.dart';
 import 'display_settings_provider.dart';
 import 'tts_audio_handler_provider.dart';
 import 'tts_backend_provider.dart';
@@ -81,6 +83,12 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
           onInterruptionEnded: onAudioInterruptionEnded,
         )
       : null;
+
+  Timer? _sleepTimer;
+
+  /// Moved here while paused: the narration starts at this very word, not at
+  /// the start of its sentence.
+  bool _isWordPicked = false;
 
   /// Paused by something that will give the audio back, and due to resume.
   bool _isInterrupted = false;
@@ -327,8 +335,13 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     // callback bumps finishTicket.
     if (state.mode == ReaderMode.tts) {
       _isInterrupted = false;
-      _startSession();
       state = state.copyWith(isPlaying: true);
+      if (!_isWordPicked) {
+        // Half a sentence is hard to pick up by ear.
+        seekToWord(sentenceStart(state.chapters, state.globalWordIndex));
+      }
+      _isWordPicked = false;
+      _startSession();
       _pushSettingsToPlayer();
       unawaited(
         _ttsPlayer?.play(fromGlobalIndex: state.globalWordIndex),
@@ -437,7 +450,10 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
   }
 
   void enterEreaderMode() {
-    if (state.mode == ReaderMode.tts) pause();
+    if (state.mode == ReaderMode.tts) {
+      pause();
+      setSleepTimer(SleepTimer.off);
+    }
     if (state.isPlaying) {
       _ticker?.stop();
       _flushSession();
@@ -520,6 +536,7 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
   void exitTtsMode() {
     if (state.mode != ReaderMode.tts) return;
     pause();
+    setSleepTimer(SleepTimer.off);
     state = state.copyWith(mode: ReaderMode.scroll);
     _unbindAudioHandler();
     unawaited(_saveProgress());
@@ -607,6 +624,8 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
       currentWord: state.chapters[chapterIdx].tokens[wordIdx],
     );
 
+    _isWordPicked = !state.isPlaying;
+
     // TTS mode: the player rebuilds its pipeline from the new position.
     if (state.mode == ReaderMode.tts) {
       unawaited(_ttsPlayer?.seek(clamped));
@@ -615,12 +634,54 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     if (!state.isPlaying) _scheduleSaveProgress();
   }
 
-  void skipForward([int words = AppConstants.skipWordCount]) {
-    seekToWord(state.globalWordIndex + words);
+  /// By [words]; without it, by sentence while listening and by
+  /// [AppConstants.skipWordCount] words otherwise.
+  void skipForward([int? words]) {
+    if (words == null && state.mode == ReaderMode.tts) {
+      seekToWord(nextSentenceStart(state.chapters, state.globalWordIndex) ??
+          state.totalWords - 1);
+      return;
+    }
+    seekToWord(state.globalWordIndex + (words ?? AppConstants.skipWordCount));
   }
 
-  void skipBackward([int words = AppConstants.skipWordCount]) {
-    seekToWord(state.globalWordIndex - words);
+  /// Like [skipForward]. A sentence already under way starts over, as the
+  /// "previous" button of a music player does with a song.
+  void skipBackward([int? words]) {
+    if (words == null && state.mode == ReaderMode.tts) {
+      final now = state.globalWordIndex;
+      final start = sentenceStart(state.chapters, now);
+      final startsOver = now - start >= AppConstants.skipBackRestartWords;
+      seekToWord(startsOver || start == 0
+          ? start
+          : sentenceStart(state.chapters, start - 1));
+      return;
+    }
+    seekToWord(state.globalWordIndex - (words ?? AppConstants.skipWordCount));
+  }
+
+  /// Stops the narration by itself later on. Pausing meanwhile doesn't hold
+  /// the clock.
+  void setSleepTimer(SleepTimer timer) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    final minutes = timer.minutes;
+    if (minutes == null) {
+      state = state.copyWith(sleepTimer: timer);
+      return;
+    }
+    final wait = Duration(minutes: minutes);
+    _sleepTimer = Timer(wait, _fallAsleep);
+    state = state.copyWith(
+      sleepTimer: timer,
+      sleepAt: DateTime.now().add(wait),
+    );
+  }
+
+  void _fallAsleep() {
+    if (!mounted) return;
+    setSleepTimer(SleepTimer.off);
+    if (state.mode == ReaderMode.tts) pause();
   }
 
   void jumpToChapter(int chapterIndex) {
@@ -672,6 +733,7 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     if (!mounted) return;
     if (newGlobalIndex < 0 || newGlobalIndex >= state.totalWords) return;
     final (cIdx, wIdx) = _globalToLocal(newGlobalIndex);
+    final endsChapter = cIdx != state.currentChapterIndex;
     state = state.copyWith(
       currentChapterIndex: cIdx,
       currentWordIndex: wIdx,
@@ -680,6 +742,10 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     );
     if (wordsAdvanced > 0) {
       _wordsInSession += wordsAdvanced;
+    }
+    if (endsChapter && state.sleepTimer == SleepTimer.endOfChapter) {
+      _fallAsleep();
+      return;
     }
     _autosaveWhilePlaying();
   }
@@ -691,6 +757,7 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
 
   void _onPlayerBookFinished() {
     if (!mounted) return;
+    setSleepTimer(SleepTimer.off);
     state = state.copyWith(
       isPlaying: false,
       finishTicket: state.finishTicket + 1,
@@ -930,6 +997,7 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
   @override
   void dispose() {
     _ticker?.dispose();
+    _sleepTimer?.cancel();
     // Dispose the player too — it detaches its callbacks from the shared
     // backend so a late completion doesn't try to drive this disposed
     // notifier. The backend itself is owned by ttsBackendProvider.

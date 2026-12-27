@@ -280,6 +280,26 @@ class AppLocalizationsPt extends AppLocalizations {
   String get voiceStarting => 'Preparando a voz';
 
   @override
+  String get previousSentence => 'Frase anterior';
+
+  @override
+  String get nextSentence => 'Próxima frase';
+
+  @override
+  String get sleepTimer => 'Timer para dormir';
+
+  @override
+  String get sleepTimerOff => 'Desligado';
+
+  @override
+  String sleepTimerMinutes(int minutes) {
+    return '$minutes min';
+  }
+
+  @override
+  String get sleepTimerEndOfChapter => 'Fim do capítulo';
+
+  @override
   String get tapToResume => 'Toque para retomar';
 
   @override

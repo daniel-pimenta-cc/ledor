@@ -7,6 +7,10 @@ abstract final class AppConstants {
   static const int wpmStep = 25;
   static const int skipWordCount = 10;
 
+  /// Skipping back this many words into a sentence, or more, starts it over
+  /// instead of going to the one before.
+  static const int skipBackRestartWords = 4;
+
   // ---- TTS rate ----
   /// Default speech rate when the user hasn't picked one yet. Audiobook-
   /// style scale where 1.0x is conversational speech — the backends

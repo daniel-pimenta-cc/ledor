@@ -8,6 +8,32 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 Release notes on GitHub are taken verbatim from the section matching the tag,
 so each version heading below must stay in the `## [x.y.z]` shape.
 
+## [Unreleased]
+
+### Added
+
+- Skip by sentence while listening, from the reader, the lock screen, a headset's
+  next/previous buttons and the arrow keys on Linux. Playing again after a pause
+  starts the sentence over (#62).
+- Sleep timer: stop the narration after a while or at the end of the chapter
+  (#63).
+
+### Changed
+
+- The bundled voice keeps up better on a slow phone with the screen off: it takes
+  about 40% less CPU, prepares a minute ahead and has a larger audio buffer.
+- On Linux, the up and down arrows change the speech rate while listening. They
+  changed the RSVP speed.
+
+### Fixed
+
+- The bundled voice reads what books are full of and it used to mangle: life
+  dates and other spans of years ("(1755–1804)" came out as a phone number),
+  Roman numerals ("Louis XIV" was spelled out), amounts such as "$15 million",
+  and years B.C. It no longer reads footnote numbers aloud.
+- The bundled voice slurred or skipped words between parentheses.
+- Sentences were cut in two at "U.S.", "no. 39" or "c. 428 BC".
+
 ## [0.4.0]
 
 ### Added
