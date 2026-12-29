@@ -8,7 +8,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 Release notes on GitHub are taken verbatim from the section matching the tag,
 so each version heading below must stay in the `## [x.y.z]` shape.
 
-## [Unreleased]
+## [0.5.0]
 
 ### Added
 
