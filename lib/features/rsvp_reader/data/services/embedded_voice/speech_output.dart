@@ -33,7 +33,10 @@ class SoLoudSpeechOutput implements SpeechOutput {
       // stream (play, pause, play while it is starting).
       await (_starting ??= player
           .init(
-            sampleRate: 48000,
+            // The system resamples it well. SoLoud would draw straight lines
+            // up to 48 kHz, adding a hiss above 12 kHz that takes the few bits
+            // some Bluetooth headphones get away from the voice.
+            sampleRate: speechSampleRate,
             channels: Channels.mono,
             // The default suits games: on Android it must be fed every few
             // milliseconds, too often for a phone saving power in a pocket

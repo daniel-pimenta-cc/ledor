@@ -215,6 +215,9 @@ class FlutterTtsBackend implements TtsBackend {
   });
 
   @override
+  Future<void> prepare(String text) async {}
+
+  @override
   Future<void> speak(
     String text, {
     TtsQueueMode mode = TtsQueueMode.flush,

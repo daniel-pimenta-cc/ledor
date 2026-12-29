@@ -78,13 +78,19 @@ Everything but the phonemizer lives in `data/services/embedded_voice/`:
   stream. While less than 3 s are ready (right after a play, or after a short
   heading), a sentence's first clause goes out alone to be heard sooner.
   Pausing drops the stream; the model is unloaded after 5 idle minutes.
+- **`prepare`** makes the sentence the next play starts with, on entering the
+  mode and at every pause, so that play is heard right away. A play that comes
+  first takes over what is being made. Only this backend has a use for it.
 - **On few cores** the model struggles, so its threads don't spin while they
   wait for each other (`session.intra_op.allow_spinning`). On a Redmi Note 12
   (Snapdragon 685), a second of speech takes 0.46 s to make on all cores, but
   1.30 s on the three slow ones Android keeps for background work (1.74 s with
   spinning). If a phone moves the narration there, it can't keep up for long.
 - SoLoud runs with `lowLatency: false`: its default output has to be fed every
-  few milliseconds.
+  few milliseconds. It runs at the voice's own 24 kHz and leaves the resampling
+  to the system: SoLoud's is linear, and at 48 kHz it adds a hiss above 12 kHz,
+  38 dB below the voice (80 dB at 24 kHz). Some Bluetooth headphones get AAC at
+  65 kbps, where that hiss takes bits from the voice.
 - **Rate**: the model's own speed input reaches ~1.9x (`speedsFor` has the
   measured curve). Beyond that the stream is time-stretched, keeping the pitch.
 - **Pitch** is fixed, so its slider is hidden.

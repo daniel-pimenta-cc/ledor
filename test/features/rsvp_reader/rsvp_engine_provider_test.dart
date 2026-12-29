@@ -1456,6 +1456,26 @@ void main() {
           expect(tts.speakCalls.last, startsWith('zero one'));
         });
 
+        test('has that sentence prepared on entering and on pausing',
+            () async {
+          await _pumpMicrotasks();
+          expect(tts.prepareCalls.single, startsWith('zero one'));
+
+          engine.play();
+          await _pumpMicrotasks();
+          tts.emitProgress(
+              'zero one two three four five. Six '.length, 0, 'seven.');
+          engine.pause();
+          await _pumpMicrotasks();
+          expect(tts.prepareCalls.last, startsWith('Six seven.'));
+
+          engine
+            ..play()
+            ..exitTtsMode();
+          await _pumpMicrotasks();
+          expect(tts.prepareCalls, hasLength(2), reason: 'left the mode');
+        });
+
         test('but starts at a word picked while paused', () async {
           engine.seekToWord(3);
           engine.play();
@@ -1756,6 +1776,7 @@ void main() {
 /// real audio.
 class _StubTtsBackend implements TtsBackend {
   bool initCalled = false;
+  final List<String> prepareCalls = [];
   final List<String> speakCalls = [];
   final List<TtsQueueMode> speakModes = [];
   bool stopCalled = false;
@@ -1811,6 +1832,9 @@ class _StubTtsBackend implements TtsBackend {
   Future<void> setPitch(double p) async {
     pitch = p;
   }
+
+  @override
+  Future<void> prepare(String text) async => prepareCalls.add(text);
 
   @override
   Future<void> speak(

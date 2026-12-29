@@ -398,8 +398,20 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     _saveProgress();
   }
 
+  /// Playing starts the sentence over, so this is what it will need first.
+  Future<void> _prepareNarration() async {
+    if (!mounted || state.mode != ReaderMode.tts || state.isPlaying) return;
+    try {
+      await _ttsPlayer?.prepare(
+        fromGlobalIndex: sentenceStart(state.chapters, state.globalWordIndex),
+      );
+    } catch (error) {
+      _onPlayerError('$error');
+    }
+  }
+
   void _stopNarration() {
-    unawaited(_ttsPlayer?.pause());
+    unawaited(_ttsPlayer?.pause().then((_) => _prepareNarration()));
     state = state.copyWith(isPlaying: false);
     _flushSession();
     _saveProgress();
@@ -520,11 +532,10 @@ class RsvpEngineNotifier extends StateNotifier<RsvpState> {
     _pushSettingsToPlayer();
     // Push settings to the backend right away so previews + the first play
     // start with the user's chosen voice / rate / language without waiting
-    // for the speak() call to apply them. The chosen voice may need a system
-    // engine this machine lacks: say so, but stay, to let the user pick another.
-    unawaited(player
-        .applySettings()
-        .catchError((Object e) => _onPlayerError(e.toString())));
+    // for the speak() call to apply them, and have the first sentence made.
+    // The chosen voice may need a system engine this machine lacks: say so,
+    // but stay, to let the user pick another.
+    unawaited(_prepareNarration());
     unawaited(_bindAudioHandler());
     // Save the mode (skipped when called from _loadBook auto-restore — the
     // _lastSavedReaderMode there already equals 'tts').

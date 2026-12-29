@@ -22,6 +22,8 @@ so each version heading below must stay in the `## [x.y.z]` shape.
 
 - The bundled voice keeps up better on a slow phone with the screen off: it takes
   about 40% less CPU, prepares a minute ahead and has a larger audio buffer.
+- The bundled voice makes its first sentence when the book opens and whenever you
+  pause, so playing no longer waits for it.
 - On Linux, the up and down arrows change the speech rate while listening. They
   changed the RSVP speed.
 
@@ -32,6 +34,8 @@ so each version heading below must stay in the `## [x.y.z]` shape.
   Roman numerals ("Louis XIV" was spelled out), amounts such as "$15 million",
   and years B.C. It no longer reads footnote numbers aloud.
 - The bundled voice slurred or skipped words between parentheses.
+- The bundled voice carried a faint hiss that isn't in it, worst on Bluetooth
+  headphones with a low bitrate.
 - Sentences were cut in two at "U.S.", "no. 39" or "c. 428 BC".
 
 ## [0.4.0]

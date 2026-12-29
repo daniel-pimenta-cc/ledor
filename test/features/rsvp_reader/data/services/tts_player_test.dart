@@ -43,6 +43,7 @@ Chapter _pictures(String title, int startGlobal) => Chapter(
     );
 
 class _RecorderBackend implements TtsBackend {
+  final List<String> prepared = [];
   final List<String> speakTexts = [];
   final List<TtsQueueMode> speakModes = [];
   int setRateCount = 0;
@@ -87,6 +88,9 @@ class _RecorderBackend implements TtsBackend {
 
   @override
   Future<void> setPitch(double p) async {}
+
+  @override
+  Future<void> prepare(String text) async => prepared.add(text);
 
   @override
   Future<void> speak(
@@ -142,6 +146,27 @@ void main() {
       expect(backend.speakTexts, hasLength(2));
       expect(backend.speakModes, [TtsQueueMode.flush, TtsQueueMode.add]);
     });
+  });
+
+  test('prepares what play will say first, with the settings applied',
+      () async {
+    final backend = _RecorderBackend();
+    final player = TtsPlayer(backend);
+    player.setContent([
+      _chapter('one', ['alpha', 'beta', 'gamma'], 0),
+    ], 3);
+    await player.prepare(fromGlobalIndex: 1);
+    expect(backend.prepared, isEmpty, reason: 'nothing to prepare it yet');
+
+    await player.init();
+    await player.prepare(fromGlobalIndex: 1);
+    expect(backend.setLanguageCount, 1);
+
+    await player.play(fromGlobalIndex: 1);
+    expect(backend.speakTexts, backend.prepared);
+
+    await player.prepare(fromGlobalIndex: 0);
+    expect(backend.prepared, hasLength(1), reason: 'playing');
   });
 
   group('TtsPlayer settings dedup', () {
