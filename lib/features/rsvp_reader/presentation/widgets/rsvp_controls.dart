@@ -12,6 +12,7 @@ import 'controls_progress_row.dart';
 import 'controls_shell.dart';
 import 'controls_transport_row.dart';
 import 'seek_slider.dart';
+import 'sleep_timer_button.dart';
 import 'tts_rate_selector.dart';
 import 'wpm_selector.dart';
 
@@ -123,6 +124,12 @@ class _RsvpControlsState extends ConsumerState<RsvpControls> {
               state: state,
               l10n: l10n,
               speedControl: speedControl,
+              sleepTimer: isTts
+                  ? SleepTimerButton(
+                      state: state,
+                      onSelected: engine.setSleepTimer,
+                    )
+                  : null,
               onPlayPause: () {
                 HapticFeedback.mediumImpact();
                 engine.togglePlayPause();

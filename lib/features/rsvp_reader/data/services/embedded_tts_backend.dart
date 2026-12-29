@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 
 import 'embedded_voice/speech_audio.dart';
+import 'embedded_voice/speech_encoder.dart';
 import 'embedded_voice/speech_output.dart';
 import 'embedded_voice/speech_script.dart';
 import 'embedded_voice/speech_synthesizer.dart';
@@ -33,8 +34,9 @@ class EmbeddedTtsBackend implements TtsBackend {
       TtsVoice(name: '$voicePrefix$name', locale: 'en-US', gender: gender),
   ]);
 
-  /// Enough to ride out a slow stretch without wasting much on a seek.
-  static const _maxSecondsAhead = 20.0;
+  /// Enough to ride out a slow stretch, such as a phone saving power in a
+  /// pocket, without wasting much on a seek.
+  static const _maxSecondsAhead = 60.0;
 
   /// Below this, sentences go out a clause at a time: a slow tablet needs
   /// four seconds for a long one, and the playhead would run dry.
@@ -67,6 +69,9 @@ class EmbeddedTtsBackend implements TtsBackend {
   double get _ahead => _isOpen ? _written - _output.played : 0;
 
   bool _isSynthesizing = false;
+
+  /// Made by [prepare] and not spoken yet.
+  final _prepared = <_Prepared>[];
 
   /// Bumped by [stop]; whatever was in flight sees it and gives up.
   int _generation = 0;
@@ -107,6 +112,46 @@ class EmbeddedTtsBackend implements TtsBackend {
     _voice = index < 0 ? 0 : index;
     _synthesizer.load().ignore();
     _scheduleUnload();
+  }
+
+  /// The first sentence, in the units [speak] will ask for.
+  @override
+  Future<void> prepare(String text) async {
+    final piece = splitIntoPieces(text).firstOrNull;
+    if (piece == null || _isSynthesizing || _isOpen) return;
+    _scheduleUnload();
+    final generation = ++_generation;
+    final voice = _voice;
+    final speed = speedsFor(_rate).model;
+    _prepared.clear();
+    try {
+      final units = await _synthesizer.encode(
+        text.substring(piece.start, piece.end),
+        pause: piece.pause,
+        quickStart: true,
+      );
+      for (final unit in units) {
+        if (generation != _generation) return;
+        final audio = _synthesizer.synthesize(unit, voice, speed);
+        _prepared.add(_Prepared(unit, voice, speed, audio));
+        await audio;
+      }
+    } catch (_) {
+      // [speak] will run into it too, and report it.
+      _prepared.clear();
+    }
+  }
+
+  /// Takes what [prepare] made of [unit], even if it is still at it.
+  Future<SpeechAudio> _audioOf(SpeechUnit unit, int voice, double speed) {
+    final i = _prepared.indexWhere((p) =>
+        p.voice == voice &&
+        p.speed == speed &&
+        p.unit.pause == unit.pause &&
+        listEquals(p.unit.ids, unit.ids));
+    return i < 0
+        ? _synthesizer.synthesize(unit, voice, speed)
+        : _prepared.removeAt(i).audio;
   }
 
   @override
@@ -164,8 +209,7 @@ class EmbeddedTtsBackend implements TtsBackend {
               await Future<void>.delayed(const Duration(milliseconds: 250));
             }
             if (isStale()) return;
-            final audio =
-                await _synthesizer.synthesize(unit, voice, speeds.model);
+            final audio = await _audioOf(unit, voice, speeds.model);
             if (isStale()) return;
             if (!_isOpen) {
               _isOpen = true;
@@ -219,6 +263,14 @@ class EmbeddedTtsBackend implements TtsBackend {
     _unloadTimer?.cancel();
     _unloadTimer = Timer(_unloadAfter, _synthesizer.unload);
   }
+}
+
+class _Prepared {
+  final SpeechUnit unit;
+  final int voice;
+  final double speed;
+  final Future<SpeechAudio> audio;
+  const _Prepared(this.unit, this.voice, this.speed, this.audio);
 }
 
 /// Something to report once the playhead reaches [at]: a word, or the end of

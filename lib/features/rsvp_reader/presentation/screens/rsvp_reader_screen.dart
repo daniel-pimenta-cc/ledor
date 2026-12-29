@@ -298,10 +298,11 @@ class _RsvpReaderScreenState extends ConsumerState<RsvpReaderScreen>
     // Shortcuts only fires when the event passes through it on the way up.
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
-        if (state.mode == ReaderMode.ereader)
-          ..._pageShortcuts
-        else
-          ..._playbackShortcuts(engine),
+        ...switch (state.mode) {
+          ReaderMode.ereader => _pageShortcuts,
+          ReaderMode.tts => _narrationShortcuts(engine),
+          _ => _playbackShortcuts(engine),
+        },
         const SingleActivator(LogicalKeyboardKey.escape): () {
           if (state.isPlaying) engine.pause();
           if (widget.onClose != null) {
@@ -337,6 +338,21 @@ class _RsvpReaderScreenState extends ConsumerState<RsvpReaderScreen>
             () => engine.skipBackward(AppConstants.skipWordCount),
         const SingleActivator(LogicalKeyboardKey.arrowUp): engine.increaseWpm,
         const SingleActivator(LogicalKeyboardKey.arrowDown): engine.decreaseWpm,
+      };
+
+  Map<ShortcutActivator, VoidCallback> _narrationShortcuts(
+    RsvpEngineNotifier engine,
+  ) =>
+      {
+        const SingleActivator(LogicalKeyboardKey.space): engine.togglePlayPause,
+        const SingleActivator(LogicalKeyboardKey.arrowRight):
+            engine.skipForward,
+        const SingleActivator(LogicalKeyboardKey.arrowLeft):
+            engine.skipBackward,
+        const SingleActivator(LogicalKeyboardKey.arrowUp):
+            engine.increaseTtsRate,
+        const SingleActivator(LogicalKeyboardKey.arrowDown):
+            engine.decreaseTtsRate,
       };
 
   /// Less than a full page, so the last lines stay in sight as a reference.

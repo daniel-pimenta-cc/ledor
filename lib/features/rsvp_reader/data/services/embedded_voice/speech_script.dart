@@ -1,3 +1,5 @@
+import '../../../../../core/utils/sentence_boundary.dart';
+
 /// A stretch of text spoken in one breath, as offsets into its source.
 class SpeechPiece {
   final int start;
@@ -27,7 +29,6 @@ List<SpeechPiece> splitIntoPieces(String text) {
     start ??= words[i].start;
     final end = words[i].end;
     final word = words[i][0]!;
-    final isSentenceEnd = _sentenceEnd.hasMatch(word);
     final endsParagraph = i == words.length - 1 ||
         text.substring(end, words[i + 1].start).contains('\n');
     if (endsParagraph) {
@@ -35,17 +36,15 @@ List<SpeechPiece> splitIntoPieces(String text) {
       pieces.add(SpeechPiece(
         start,
         end,
-        !isSentenceEnd && !isLast
+        !hasSentencePunctuation(word) && !isLast
             ? _headingPause
             : isLast
                 ? _sentencePause
                 : _paragraphPause,
       ));
       start = null;
-    } else if (isSentenceEnd &&
-        end - start >= _minLength &&
-        !_abbreviation.hasMatch(word) &&
-        !_continuation.hasMatch(words[i + 1][0]!)) {
+    } else if (end - start >= _minLength &&
+        sentenceEndsBetween(word, words[i + 1][0]!)) {
       pieces.add(SpeechPiece(start, end, _sentencePause));
       start = null;
     }
@@ -54,12 +53,3 @@ List<SpeechPiece> splitIntoPieces(String text) {
 }
 
 final _word = RegExp(r'\S+');
-final _sentenceEnd = RegExp(r'''[.!?…]["'”’»)\]]*$''');
-final _abbreviation = RegExp(
-  r'^["“‘(\[]?(?:\p{Lu}|Mr|Mrs|Ms|Dr|Prof|Rev|Hon|St|Mt|Jr|Sr|Gen|Col|Capt|'
-  r'Lt|Sgt|vs|e\.g|i\.e|cf|etc|No|Nos|Vol|Fig|pp|p)\.$',
-  unicode: true,
-);
-
-/// `"Stop!" he said`: the sentence goes on.
-final _continuation = RegExp(r'^\p{Ll}', unicode: true);

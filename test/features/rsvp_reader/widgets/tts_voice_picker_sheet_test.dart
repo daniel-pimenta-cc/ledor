@@ -39,6 +39,9 @@ class _FakeTtsBackend implements TtsBackend {
   Future<void> setPitch(double pitch) async {}
 
   @override
+  Future<void> prepare(String text) async {}
+
+  @override
   Future<void> speak(String text,
       {TtsQueueMode mode = TtsQueueMode.flush}) async {}
 

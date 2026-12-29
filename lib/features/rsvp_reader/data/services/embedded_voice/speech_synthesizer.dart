@@ -71,7 +71,13 @@ class OnnxSpeechSynthesizer implements SpeechSynthesizer {
     try {
       final session = await OnnxRuntime().createSessionFromAsset(
         _model,
-        options: OrtSessionOptions(intraOpNumThreads: 4),
+        options: OrtSessionOptions(
+          intraOpNumThreads: 4,
+          // Threads that spin while they wait for each other take the cores
+          // the others need. With fewer cores than threads, as an app in the
+          // background may find, the model gets up to twice as slow.
+          sessionConfigs: {'session.intra_op.allow_spinning': '0'},
+        ),
       );
       final styles = Uint8List.fromList(files[5]).buffer.asFloat32List();
       return _Loaded(encoder, session, styles);

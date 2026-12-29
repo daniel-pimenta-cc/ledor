@@ -277,10 +277,10 @@ packages:
     dependency: "direct main"
     description:
       name: english_phonemizer
-      sha256: f2df10fbfb50477205ec3672dd2469f0f4121b0915d11a9ecd0918cf265e4eab
+      sha256: abd9108352bfea619f06332e428302e609d246b851784663e142281ac4a7553b
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.0"
+    version: "0.1.1"
   epub_pro:
     dependency: "direct main"
     description:

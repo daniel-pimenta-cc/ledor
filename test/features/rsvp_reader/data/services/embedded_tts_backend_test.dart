@@ -1,3 +1,4 @@
+import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,8 @@ import 'package:ledor/features/rsvp_reader/data/services/tts_backend.dart';
 class _FakeSynthesizer implements SpeechSynthesizer {
   final spoken = <String>[];
   final quick = <bool>[];
+  final made = <String>[];
+  Completer<void>? gate;
   Object? failure;
   int unloads = 0;
 
@@ -31,7 +34,7 @@ class _FakeSynthesizer implements SpeechSynthesizer {
     final words = RegExp(r'\S+').allMatches(text).toList();
     return [
       SpeechUnit(
-        Int64List(0),
+        Int64List.fromList(text.codeUnits),
         words.length,
         [for (var i = 0; i < words.length; i++) (i, words[i].start)],
         pause,
@@ -40,11 +43,18 @@ class _FakeSynthesizer implements SpeechSynthesizer {
   }
 
   @override
-  Future<SpeechAudio> synthesize(SpeechUnit unit, int voice, double speed) =>
-      Future.value(SpeechAudio(
-        Float32List(unit.phonemeCount * speechSampleRate),
-        [for (final (i, offset) in unit.words) (i.toDouble(), offset)],
-      ));
+  Future<SpeechAudio> synthesize(
+    SpeechUnit unit,
+    int voice,
+    double speed,
+  ) async {
+    made.add(String.fromCharCodes(unit.ids));
+    await gate?.future;
+    return SpeechAudio(
+      Float32List(unit.phonemeCount * speechSampleRate),
+      [for (final (i, offset) in unit.words) (i.toDouble(), offset)],
+    );
+  }
 
   @override
   Future<void> unload() async => unloads++;
@@ -110,7 +120,7 @@ void main() {
     await backend.dispose();
   });
 
-  testWidgets('stops synthesising 20 seconds ahead of the playhead',
+  testWidgets('stops synthesising a minute ahead of the playhead',
       (tester) async {
     await backend.speak(List.generate(
       20,
@@ -118,11 +128,11 @@ void main() {
     ).join(' '));
     await tester.pump(const Duration(seconds: 1));
     final ahead = output.written;
-    expect(ahead, inInclusiveRange(20, 30));
+    expect(ahead, inInclusiveRange(60, 70));
 
     output.played = 10;
     await tester.pump(const Duration(seconds: 1));
-    expect(output.written, inInclusiveRange(30, 40));
+    expect(output.written, inInclusiveRange(70, 80));
     await backend.dispose();
     await tester.pump(const Duration(seconds: 1));
   });
@@ -161,6 +171,81 @@ void main() {
     await tester.pump(const Duration(minutes: 6));
     expect(synthesizer.unloads, 1);
     await backend.dispose();
+  });
+
+  group('prepare', () {
+    testWidgets('makes the first sentence, silently and only once',
+        (tester) async {
+      const text = 'One two three four five six. Seven eight.';
+      await backend.prepare(text);
+      expect(synthesizer.made, ['One two three four five six.']);
+      expect(output.opens, 0);
+
+      await backend.speak(text);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(synthesizer.made, ['One two three four five six.', 'Seven eight.']);
+      expect(output.written, 8);
+      expect(events, ['0:One']);
+      await backend.dispose();
+    });
+
+    testWidgets('a play that comes first waits for the same audio',
+        (tester) async {
+      synthesizer.gate = Completer();
+      unawaited(backend.prepare('One two.'));
+      await tester.pump();
+      await backend.speak('One two.');
+      await tester.pump();
+      expect(output.written, 0);
+
+      synthesizer.gate!.complete();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(synthesizer.made, ['One two.']);
+      expect(events, ['0:One']);
+      await backend.dispose();
+    });
+
+    testWidgets('is of no use for another voice, rate or sentence',
+        (tester) async {
+      Future<int> madeAfter(Future<void> Function() change, String text) async {
+        await backend.setVoice(null);
+        await backend.setRate(1);
+        await backend.prepare('One two.');
+        synthesizer.made.clear();
+        await change();
+        await backend.speak(text);
+        await tester.pump(const Duration(milliseconds: 50));
+        await backend.stop();
+        return synthesizer.made.length;
+      }
+
+      expect(await madeAfter(() async {}, 'One two.'), 0);
+      expect(
+        await madeAfter(
+            () => backend.setVoice(EmbeddedTtsBackend.voices[3]), 'One two.'),
+        1,
+      );
+      expect(await madeAfter(() => backend.setRate(1.5), 'One two.'), 1);
+      expect(await madeAfter(() async {}, 'Three four.'), 1);
+      await backend.dispose();
+    });
+
+    testWidgets('frees the model it loaded if no play follows', (tester) async {
+      await backend.prepare('One two.');
+      await tester.pump(const Duration(minutes: 6));
+      expect(synthesizer.unloads, 1);
+      await backend.dispose();
+    });
+
+    testWidgets('leaves a failure for speak to report', (tester) async {
+      synthesizer.failure = 'no model';
+      await backend.prepare('One two.');
+      expect(events, isEmpty);
+      await backend.speak('One two.');
+      await tester.pump();
+      expect(events, ['no model']);
+      await backend.dispose();
+    });
   });
 
   group('RoutingTtsBackend', () {
@@ -262,6 +347,8 @@ class _SystemBackend implements TtsBackend {
   Future<void> setRate(double rate) async => calls.add('rate $rate');
   @override
   Future<void> setPitch(double pitch) async => calls.add('pitch $pitch');
+  @override
+  Future<void> prepare(String text) async => calls.add('prepare $text');
   @override
   Future<void> speak(
     String text, {

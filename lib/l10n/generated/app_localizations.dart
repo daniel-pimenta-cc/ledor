@@ -548,6 +548,42 @@ abstract class AppLocalizations {
   /// **'Preparing the voice'**
   String get voiceStarting;
 
+  /// No description provided for @previousSentence.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous sentence'**
+  String get previousSentence;
+
+  /// No description provided for @nextSentence.
+  ///
+  /// In en, this message translates to:
+  /// **'Next sentence'**
+  String get nextSentence;
+
+  /// No description provided for @sleepTimer.
+  ///
+  /// In en, this message translates to:
+  /// **'Sleep timer'**
+  String get sleepTimer;
+
+  /// No description provided for @sleepTimerOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get sleepTimerOff;
+
+  /// No description provided for @sleepTimerMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} min'**
+  String sleepTimerMinutes(int minutes);
+
+  /// No description provided for @sleepTimerEndOfChapter.
+  ///
+  /// In en, this message translates to:
+  /// **'End of chapter'**
+  String get sleepTimerEndOfChapter;
+
   /// No description provided for @tapToResume.
   ///
   /// In en, this message translates to:

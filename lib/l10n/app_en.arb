@@ -128,6 +128,17 @@
   "bookFinished": "You finished the book!",
   "tapToPause": "Tap to pause",
   "voiceStarting": "Preparing the voice",
+  "previousSentence": "Previous sentence",
+  "nextSentence": "Next sentence",
+  "sleepTimer": "Sleep timer",
+  "sleepTimerOff": "Off",
+  "sleepTimerMinutes": "{minutes} min",
+  "@sleepTimerMinutes": {
+    "placeholders": {
+      "minutes": { "type": "int" }
+    }
+  },
+  "sleepTimerEndOfChapter": "End of chapter",
   "tapToResume": "Tap to resume",
   "readerModeTooltip": "Reading mode",
   "readerModeRsvp": "RSVP",

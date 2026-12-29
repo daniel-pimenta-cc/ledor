@@ -109,6 +109,11 @@ abstract class TtsBackend {
   /// Voice pitch. Caller passes `[0.5, 2.0]`.
   Future<void> setPitch(double pitch);
 
+  /// Makes the start of [text] ready, so that a [speak] of it with the same
+  /// voice and rate is heard right away. No-op when the backend has nothing to
+  /// gain from it.
+  Future<void> prepare(String text);
+
   /// Speaks [text] with the requested queue [mode].
   ///
   /// Returns once the request has been accepted; emission of the audio

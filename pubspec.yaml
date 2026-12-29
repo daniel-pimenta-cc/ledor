@@ -76,7 +76,7 @@ dependencies:
   # The bundled English voice (assets/voice, Android + Linux): text becomes
   # phonemes, ONNX Runtime runs the model and SoLoud plays its output as one
   # gapless stream.
-  english_phonemizer: ^0.1.0
+  english_phonemizer: ^0.1.1
   flutter_onnxruntime: ^1.10.0
   flutter_soloud: ^5.6.1
 

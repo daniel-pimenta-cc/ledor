@@ -127,6 +127,10 @@ class RoutingTtsBackend implements TtsBackend {
   }
 
   @override
+  Future<void> prepare(String text) =>
+      _apply((backend) => backend.prepare(text));
+
+  @override
   Future<void> speak(
     String text, {
     TtsQueueMode mode = TtsQueueMode.flush,

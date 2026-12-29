@@ -152,6 +152,17 @@ class TtsPlayer {
     await _applySettingsIfChanged();
   }
 
+  /// Applies the settings and makes the first words ready, so that a [play]
+  /// from [fromGlobalIndex] is heard right away.
+  Future<void> prepare({required int fromGlobalIndex}) async {
+    final myGen = _generation;
+    await applySettings();
+    if (!_initialised || _isPlaying || myGen != _generation) return;
+    final segment = extractSentenceFrom(_chapters, fromGlobalIndex);
+    if (segment == null || segment.isEmpty) return;
+    await _backend.prepare(segment.spokenText);
+  }
+
   /// Updates only the speech rate. The rest of the settings are unchanged.
   Future<void> setRate(double rate) async {
     setSettings(_settings.copyWith(ttsRate: rate));
@@ -422,6 +433,8 @@ class TtsPlayer {
     // skip the last word). Align it to the segment end so the next
     // segment starts with a clean handoff.
     _advanceTo(finished.segment.endGlobalIndexExcl);
+    // The owner may have paused on hearing that (sleep timer).
+    if (finished.generation != _generation) return;
 
     // Refill the pipeline so the next segment is queued ahead of time.
     unawaited(_enqueueNext());

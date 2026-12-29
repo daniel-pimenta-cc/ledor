@@ -18,6 +18,7 @@ import 'package:ledor/features/library_sync/presentation/providers/library_sync_
 import 'package:ledor/features/rsvp_reader/data/services/tts_backend.dart';
 import 'package:ledor/features/rsvp_reader/domain/entities/display_settings.dart';
 import 'package:ledor/features/rsvp_reader/domain/entities/rsvp_state.dart';
+import 'package:ledor/features/rsvp_reader/domain/entities/sleep_timer.dart';
 import 'package:ledor/features/rsvp_reader/presentation/providers/display_settings_provider.dart';
 import 'package:ledor/features/rsvp_reader/presentation/providers/rsvp_engine_provider.dart';
 import 'package:ledor/features/rsvp_reader/presentation/providers/tts_backend_provider.dart';
@@ -1376,6 +1377,171 @@ void main() {
         });
       });
 
+      group('by sentence', () {
+        // Eleven words: "zero one two three four five. six seven. eight nine
+        // ten."
+        late _StubTtsBackend tts;
+        late RsvpEngineNotifier engine;
+
+        setUp(() async {
+          tts = _StubTtsBackend();
+          final words = 'zero one two three four five. Six seven. Eight nine ten.'
+              .split(' ');
+          final tokens = [
+            for (final (i, word) in words.indexed)
+              _token(
+                text: word,
+                globalIndex: i,
+                chapterIndex: 0,
+                isChapterStart: i == 0,
+              ),
+          ];
+          final container = _ttsContainer(
+            _wireMocks(chapterRows: [
+              CachedTokensTableData(
+                id: 1,
+                bookId: 'book-1',
+                chapterIndex: 0,
+                chapterTitle: 'Chapter 0',
+                tokensJson: jsonEncode([for (final t in tokens) t.toJson()]),
+                wordCount: tokens.length,
+                paragraphCount: 1,
+              ),
+            ]),
+            tts,
+          );
+          engine = await _bootEngine(container, _FakeTickerProvider());
+          await engine.enterTtsMode();
+        });
+
+        test('skips forward to the next one, then to the last word', () {
+          final stops = <int>[];
+          for (var i = 0; i < 3; i++) {
+            engine.skipForward();
+            stops.add(engine.state.globalWordIndex);
+          }
+          expect(stops, [6, 8, 10]);
+        });
+
+        test('skips back to its start, or to the one before', () {
+          engine.seekToWord(9);
+          final stops = <int>[];
+          for (var i = 0; i < 3; i++) {
+            engine.skipBackward();
+            stops.add(engine.state.globalWordIndex);
+          }
+          expect(stops, [6, 0, 0], reason: 'nine had barely begun');
+
+          engine.seekToWord(5);
+          engine.skipBackward();
+          expect(engine.state.globalWordIndex, 0);
+        });
+
+        test('outside of the narration, still by words', () {
+          engine.exitTtsMode();
+          engine.skipForward();
+          expect(engine.state.globalWordIndex, 10);
+        });
+
+        test('playing again starts the sentence over', () async {
+          engine.play();
+          await _pumpMicrotasks();
+          tts.emitProgress('zero one two '.length, 0, 'three');
+          engine.pause();
+          expect(engine.state.globalWordIndex, 3);
+
+          engine.play();
+          await _pumpMicrotasks();
+          expect(engine.state.globalWordIndex, 0);
+          expect(tts.speakCalls.last, startsWith('zero one'));
+        });
+
+        test('has that sentence prepared on entering and on pausing',
+            () async {
+          await _pumpMicrotasks();
+          expect(tts.prepareCalls.single, startsWith('zero one'));
+
+          engine.play();
+          await _pumpMicrotasks();
+          tts.emitProgress(
+              'zero one two three four five. Six '.length, 0, 'seven.');
+          engine.pause();
+          await _pumpMicrotasks();
+          expect(tts.prepareCalls.last, startsWith('Six seven.'));
+
+          engine
+            ..play()
+            ..exitTtsMode();
+          await _pumpMicrotasks();
+          expect(tts.prepareCalls, hasLength(2), reason: 'left the mode');
+        });
+
+        test('but starts at a word picked while paused', () async {
+          engine.seekToWord(3);
+          engine.play();
+          await _pumpMicrotasks();
+          expect(engine.state.globalWordIndex, 3);
+          expect(tts.speakCalls.single, startsWith('three four'));
+        });
+      });
+
+      group('sleep timer', () {
+        Future<(_StubTtsBackend, RsvpEngineNotifier)> narrate() async {
+          final tts = _StubTtsBackend();
+          final container =
+              _ttsContainer(_wireMocks(chapterRows: _twoChapterRows()), tts);
+          final engine = await _bootEngine(container, _FakeTickerProvider());
+          await engine.enterTtsMode();
+          engine.play();
+          await _pumpMicrotasks();
+          return (tts, engine);
+        }
+
+        test('stops at the end of the chapter, ready for the next', () async {
+          final (tts, engine) = await narrate();
+          engine.setSleepTimer(SleepTimer.endOfChapter);
+          tts.emitProgress(6, 10, 'beta');
+          expect(engine.state.isPlaying, isTrue);
+
+          tts.emitCompletion();
+          expect(engine.state.isPlaying, isFalse);
+          expect(engine.state.globalWordIndex, 3);
+          expect(engine.state.sleepTimer, SleepTimer.off);
+        });
+
+        test('jumping to another chapter is not reaching its end', () async {
+          final (_, engine) = await narrate();
+          engine.setSleepTimer(SleepTimer.endOfChapter);
+          engine.jumpToChapter(1);
+          expect(engine.state.isPlaying, isTrue);
+          expect(engine.state.sleepTimer, SleepTimer.endOfChapter);
+        });
+
+        testWidgets('stops after its minutes, unless turned off',
+            (tester) async {
+          final (_, engine) = (await tester.runAsync(narrate))!;
+          engine.setSleepTimer(SleepTimer.minutes5);
+          await tester.pump(const Duration(minutes: 4));
+          expect(engine.state.isPlaying, isTrue);
+          await tester.pump(const Duration(minutes: 1));
+          expect(engine.state.isPlaying, isFalse);
+          expect(engine.state.sleepTimer, SleepTimer.off);
+
+          engine.play();
+          engine.setSleepTimer(SleepTimer.minutes5);
+          engine.setSleepTimer(SleepTimer.off);
+          await tester.pump(const Duration(hours: 1));
+          expect(engine.state.isPlaying, isTrue);
+        });
+
+        test('goes with the mode', () async {
+          final (_, engine) = await narrate();
+          engine.setSleepTimer(SleepTimer.minutes30);
+          engine.exitTtsMode();
+          expect(engine.state.sleepTimer, SleepTimer.off);
+        });
+      });
+
       test('completion advances past the spoken segment', () async {
         final tts = _StubTtsBackend();
         final mocks = _wireMocks(chapterRows: _twoChapterRows());
@@ -1610,6 +1776,7 @@ void main() {
 /// real audio.
 class _StubTtsBackend implements TtsBackend {
   bool initCalled = false;
+  final List<String> prepareCalls = [];
   final List<String> speakCalls = [];
   final List<TtsQueueMode> speakModes = [];
   bool stopCalled = false;
@@ -1665,6 +1832,9 @@ class _StubTtsBackend implements TtsBackend {
   Future<void> setPitch(double p) async {
     pitch = p;
   }
+
+  @override
+  Future<void> prepare(String text) async => prepareCalls.add(text);
 
   @override
   Future<void> speak(
